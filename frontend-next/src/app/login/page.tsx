@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 export default function LoginPage() {
@@ -26,7 +27,7 @@ export default function LoginPage() {
 
     if (res.requires2fa) {
       setRequires2fa(true);
-      setError('Two-Factor Authentication code required. Please enter your 6-digit authenticator OTP.');
+      setError('Enter your 6-digit authenticator code to complete sign in.');
       setSubmitting(false);
       return;
     }
@@ -37,31 +38,34 @@ export default function LoginPage() {
       return;
     }
 
-    // Success -> redirect
-    router.push('/listings');
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const redirect = params?.get('redirect');
+    router.push(redirect && redirect.startsWith('/') ? redirect : '/listings');
   };
 
   return (
     <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-sm p-8 sm:p-10">
-        <div className="text-center mb-8">
-          <Link href="/" className="inline-flex items-center gap-2 mb-3">
-            <span className="text-3xl">🍲</span>
-            <span className="font-extrabold text-2xl text-slate-900 tracking-tight">
-              Left<span className="text-red-500">2</span>Serve
+      <div className="w-full max-w-md bg-white rounded-2xl border border-stone-200 p-8 sm:p-10">
+        <div className="mb-8">
+          <div className="inline-flex items-center gap-2 mb-4">
+            <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-rose-600 to-rose-800 text-white font-bold text-xs flex items-center justify-center">
+              L2
             </span>
-          </Link>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            Welcome Back
+            <span className="font-bold text-lg text-slate-900 tracking-tight">
+              Left<span className="text-rose-600">2</span>Serve
+            </span>
+          </div>
+          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+            Sign in to your account
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Sign in to rescue surplus meals or coordinate local distribution.
+            Access surplus food dispatch, QR handoff passes, or donor batch intake.
           </p>
         </div>
 
         {error && (
-          <div className="mb-6 p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-semibold flex items-center gap-2">
-            <span>⚠️</span>
+          <div className="mb-5 p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-semibold flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
@@ -76,8 +80,8 @@ export default function LoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@organization.com"
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+              placeholder="operations@organization.org"
+              className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
             />
           </div>
 
@@ -88,9 +92,9 @@ export default function LoginPage() {
               </label>
               <a
                 href={`${spaUrl}/reset-password`}
-                className="text-xs text-red-600 hover:text-red-700 font-medium"
+                className="text-xs text-rose-600 hover:text-rose-700 font-semibold"
               >
-                Forgot?
+                Forgot password?
               </a>
             </div>
             <input
@@ -98,15 +102,16 @@ export default function LoginPage() {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+              placeholder="Enter your password"
+              className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
             />
           </div>
 
           {requires2fa && (
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl">
-              <label className="block text-xs font-bold uppercase tracking-wider text-amber-900 mb-1.5">
-                Authenticator 6-Digit Code
+            <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl">
+              <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-900 mb-1.5">
+                <ShieldCheck className="w-4 h-4" />
+                <span>2FA Authenticator Code</span>
               </label>
               <input
                 type="text"
@@ -114,8 +119,8 @@ export default function LoginPage() {
                 maxLength={6}
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
-                placeholder="123456"
-                className="w-full px-4 py-3 rounded-xl border border-amber-300 text-center tracking-widest text-lg font-mono focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                placeholder="000000"
+                className="w-full px-4 py-2.5 rounded-xl border border-amber-300 bg-white text-center tracking-widest text-base font-mono focus:outline-none"
               />
             </div>
           )}
@@ -123,15 +128,16 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-3.5 px-4 rounded-xl bg-red-500 hover:bg-red-600 text-white font-bold text-sm shadow-sm transition-all transform hover:-translate-y-0.5 disabled:opacity-50"
+            className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm transition-colors disabled:opacity-50"
           >
-            {submitting ? 'Verifying Account...' : 'Sign In →'}
+            <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
+            <ArrowRight className="w-4 h-4" />
           </button>
         </form>
 
-        <div className="mt-8 pt-6 border-t border-slate-100 text-center text-xs text-slate-500">
-          <span>New to Left2Serve? </span>
-          <Link href="/register" className="font-bold text-red-600 hover:text-red-700">
+        <div className="mt-7 pt-5 border-t border-stone-100 text-center text-xs text-slate-500">
+          <span>New organization or driver? </span>
+          <Link href="/register" className="font-semibold text-rose-600 hover:text-rose-700">
             Create an account
           </Link>
         </div>
@@ -139,4 +145,3 @@ export default function LoginPage() {
     </div>
   );
 }
-

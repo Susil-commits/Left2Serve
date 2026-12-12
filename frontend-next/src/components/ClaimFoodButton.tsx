@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { ArrowRight, CheckCircle2, ExternalLink } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { FoodListing } from '@/types';
 
@@ -20,7 +21,8 @@ export function ClaimFoodButton({ listing }: ClaimFoodButtonProps) {
   const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
   const spaUrl = process.env.NEXT_PUBLIC_SPA_URL || 'http://localhost:3000';
 
-  const canClaimDirectly = user && (user.role === 'ngo' || user.role === 'volunteer') && listing.price <= 0 && listing.remaining > 0;
+  const canClaimDirectly =
+    user && (user.role === 'ngo' || user.role === 'volunteer') && listing.price <= 0 && listing.remaining > 0;
 
   const handleReserve = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,29 +59,31 @@ export function ClaimFoodButton({ listing }: ClaimFoodButtonProps) {
 
   if (reservedId) {
     return (
-      <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-center space-y-3">
-        <div className="text-sm font-bold text-emerald-900">
-          ✓ Reservation #{reservedId} Requested!
+      <div className="p-5 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-3">
+        <div className="flex items-center gap-2 text-sm font-bold text-emerald-900">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          <span>Reservation #{reservedId} Requested</span>
         </div>
-        <p className="text-xs text-emerald-700">
-          The donor has been notified. Open the coordination console for live chat and QR pickup pass.
+        <p className="text-xs text-emerald-800 leading-relaxed">
+          The donor kitchen has been alerted. Track approval status and generate your QR pickup pass from your Pickups hub.
         </p>
-        <a
-          href={`${spaUrl}/dashboard`}
-          className="w-full inline-flex justify-center items-center py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs"
+        <Link
+          href="/reservations"
+          className="w-full inline-flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs"
         >
-          Open Pickup Dashboard & QR Pass →
-        </a>
+          <span>Open My Pickups &amp; QR Pass</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {canClaimDirectly ? (
-        <form onSubmit={handleReserve} className="space-y-3 p-4 bg-slate-50 rounded-2xl border border-slate-200">
+        <form onSubmit={handleReserve} className="space-y-3 p-4 bg-stone-50 rounded-2xl border border-stone-200">
           <div className="flex items-center justify-between gap-3">
-            <label className="text-xs font-bold text-slate-700">
+            <label className="text-xs font-semibold text-slate-700">
               Quantity ({listing.unit})
             </label>
             <input
@@ -88,7 +92,7 @@ export function ClaimFoodButton({ listing }: ClaimFoodButtonProps) {
               max={listing.remaining}
               value={quantity}
               onChange={(e) => setQuantity(Math.max(1, Math.min(listing.remaining, Number(e.target.value) || 1)))}
-              className="w-24 px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-semibold text-center bg-white"
+              className="w-24 px-3 py-1.5 rounded-lg border border-stone-300 text-sm font-mono font-semibold text-center bg-white tabular-nums"
             />
           </div>
           <input
@@ -96,33 +100,34 @@ export function ClaimFoodButton({ listing }: ClaimFoodButtonProps) {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Pickup ETA or vehicle note (optional)"
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+            className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-rose-500/20"
           />
-          {error && (
-            <p className="text-xs text-red-600 font-semibold">{error}</p>
-          )}
+          {error && <p className="text-xs text-rose-600 font-semibold">{error}</p>}
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-3.5 px-6 rounded-2xl bg-red-500 hover:bg-red-600 text-white font-bold text-sm shadow-md transition-all disabled:opacity-50"
+            className="w-full inline-flex items-center justify-center gap-2 py-3 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm shadow-xs transition-colors disabled:opacity-50"
           >
-            {submitting ? 'Reserving...' : `Reserve ${quantity} ${listing.unit} Now →`}
+            <span>{submitting ? 'Reserving...' : `Reserve ${quantity} ${listing.unit}`}</span>
+            <ArrowRight className="w-4 h-4" />
           </button>
         </form>
       ) : !user ? (
         <Link
           href={`/login?redirect=/listings/${listing.id}`}
-          className="w-full inline-flex justify-center items-center py-3.5 px-6 rounded-2xl bg-red-500 hover:bg-red-600 text-white font-bold text-sm shadow-md transition-all"
+          className="w-full inline-flex justify-center items-center gap-2 py-3 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm shadow-xs transition-colors"
         >
-          Sign In as NGO / Volunteer to Claim →
+          <span>Sign In as NGO / Volunteer to Reserve</span>
+          <ArrowRight className="w-4 h-4" />
         </Link>
       ) : null}
 
       <a
-        href={`${spaUrl}/listings/${listing.id}`}
-        className="w-full inline-flex justify-center items-center py-3 px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs transition-colors text-center"
+        href={`${spaUrl}/food/${listing.id}`}
+        className="w-full inline-flex justify-center items-center gap-1.5 py-2.5 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 font-semibold text-xs transition-colors"
       >
-        Open in Interactive Map & Chat Console →
+        <span>Open Live Chat &amp; Map Console</span>
+        <ExternalLink className="w-3.5 h-3.5" />
       </a>
     </div>
   );

@@ -1,6 +1,22 @@
 @import "tailwindcss";
 
 @theme {
-  --color-accent: #EF4444;
-  --color-accent-dark: #DC2626;
+  --color-accent: #E11D48;
+  --color-accent-dark: #BE123C;
+  --color-accent-light: #FFE4E6;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background-color: #fafaf9;
+  color: #0f172a;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+::selection {
+  background-color: #e11d48;
+  color: #ffffff;
 }

@@ -50,6 +50,24 @@ func (s *NotificationService) CreateNotification(ctx context.Context, userID int
 		})
 	}
 
+	// Dispatch RFC 8291 Web Push asynchronously if VAPID is configured and user has subscriptions
+	if utils.GlobalPushDispatcher != nil && utils.GlobalPushDispatcher.IsConfigured() {
+		var rawSubs []byte
+		if err := database.DB.QueryRowContext(ctx, "SELECT COALESCE(push_subscriptions, '[]'::jsonb) FROM users WHERE id = $1", userID).Scan(&rawSubs); err == nil && len(rawSubs) > 2 {
+			var subs []utils.PushSubscription
+			if json.Unmarshal(rawSubs, &subs) == nil {
+				pushPayload := map[string]any{
+					"title": title,
+					"body":  message,
+					"url":   "/listings",
+				}
+				for _, sub := range subs {
+					utils.GlobalPushDispatcher.Enqueue(userID, sub, pushPayload)
+				}
+			}
+		}
+	}
+
 	return nil
 }
 

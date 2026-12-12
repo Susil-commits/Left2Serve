@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { Bell, BellOff } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 export function PushOptIn() {
@@ -102,13 +103,13 @@ export function PushOptIn() {
       type="button"
       onClick={handleToggle}
       title={status === 'subscribed' ? 'Push alerts enabled' : 'Enable nearby food drop alerts'}
-      className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+      className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
         status === 'subscribed'
           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+          : 'bg-white text-slate-600 border-stone-200 hover:bg-stone-100'
       }`}
     >
-      <span>{status === 'subscribed' ? '🔔' : '🔕'}</span>
+      {status === 'subscribed' ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
       <span>{status === 'subscribed' ? 'Alerts On' : 'Alerts'}</span>
     </button>
   );

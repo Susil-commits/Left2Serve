@@ -9,6 +9,7 @@ export async function fetchListings(params: {
   search?: string;
   dietary?: string;
   sort?: string;
+  cursor?: string;
   lat?: string;
   lng?: string;
   distance?: string;
@@ -20,6 +21,7 @@ export async function fetchListings(params: {
   if (params.search) query.set('search', params.search);
   if (params.dietary) query.set('dietary', params.dietary);
   if (params.sort) query.set('sort', params.sort);
+  if (params.cursor) query.set('cursor', params.cursor);
   if (params.lat) query.set('lat', params.lat);
   if (params.lng) query.set('lng', params.lng);
   if (params.distance) query.set('distance', params.distance);

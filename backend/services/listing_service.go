@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"left2serve/backend/database"
 	"left2serve/backend/jobs"
@@ -31,6 +33,24 @@ func BuildPrefixTSQuery(input string) string {
 	return strings.Join(tokens, " & ")
 }
 
+const listingBaseCols = `fl.id, fl.user_id, fl.title, fl.description, fl.category, fl.quantity, fl.unit,
+	fl.price, fl.expiry_date, fl.pickup_address, fl.pickup_instructions, fl.image_urls,
+	fl.dietary_preferences, fl.status, fl.created_at, fl.latitude, fl.longitude,
+	fl.has_safety_checklist, fl.is_template`
+
+func parseListingCursor(cursor string) (time.Time, int, bool) {
+	parts := strings.Split(cursor, "_")
+	if len(parts) != 2 {
+		return time.Time{}, 0, false
+	}
+	ms, err1 := strconv.ParseInt(parts[0], 10, 64)
+	id, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil || id <= 0 {
+		return time.Time{}, 0, false
+	}
+	return time.UnixMilli(ms).UTC(), id, true
+}
+
 type ListingService struct{}
 
 var GlobalListingService = &ListingService{}
@@ -47,7 +67,7 @@ func (s *ListingService) GetAllListings(ctx context.Context, opts *models.Listin
 		limit = 48
 	}
 
-	selectCols := fmt.Sprintf(`fl.*, u.name as donor_name, u.organization as donor_org, GREATEST(%s, 0) AS remaining`, database.RemainingSQL)
+	selectCols := fmt.Sprintf(`%s, u.name as donor_name, u.organization as donor_org, GREATEST(%s, 0) AS remaining`, listingBaseCols, database.RemainingSQL)
 	hasGeo := opts.Lat != nil && opts.Lng != nil &&
 		!math.IsNaN(*opts.Lat) && !math.IsInf(*opts.Lat, 0) &&
 		!math.IsNaN(*opts.Lng) && !math.IsInf(*opts.Lng, 0)
@@ -146,16 +166,34 @@ func (s *ListingService) GetAllListings(ctx context.Context, opts *models.Listin
 		return nil, err
 	}
 
-	orderBy := "fl.created_at DESC"
+	orderBy := "fl.created_at DESC, fl.id DESC"
 	if opts.Sort == "expiring" {
-		orderBy = "fl.expiry_date ASC"
+		orderBy = "fl.expiry_date ASC, fl.id ASC"
 	} else if opts.Sort == "quantity" {
-		orderBy = "fl.quantity DESC, fl.created_at DESC"
+		orderBy = "fl.quantity DESC, fl.created_at DESC, fl.id DESC"
+	}
+
+	// Keyset cursor pagination for O(log N) deep scrolling when using default chronological feed
+	useCursor := false
+	if opts.Cursor != "" && (opts.Sort == "" || opts.Sort == "latest") {
+		if curTime, curID, ok := parseListingCursor(opts.Cursor); ok {
+			useCursor = true
+			cursorCond := fmt.Sprintf(" AND (fl.created_at, fl.id) < ($%d, $%d)", argIdx, argIdx+1)
+			whereClause += cursorCond
+			args = append(args, curTime, curID)
+			argIdx += 2
+		}
 	}
 
 	offset := (page - 1) * limit
-	finalQuery := fmt.Sprintf("SELECT %s %s %s ORDER BY %s LIMIT %d OFFSET %d",
-		selectCols, baseQuery, whereClause, orderBy, limit, offset)
+	var finalQuery string
+	if useCursor {
+		finalQuery = fmt.Sprintf("SELECT %s %s %s ORDER BY %s LIMIT %d",
+			selectCols, baseQuery, whereClause, orderBy, limit)
+	} else {
+		finalQuery = fmt.Sprintf("SELECT %s %s %s ORDER BY %s LIMIT %d OFFSET %d",
+			selectCols, baseQuery, whereClause, orderBy, limit, offset)
+	}
 
 	rows, err := readDB.QueryContext(ctx, finalQuery, args...)
 	if err != nil {
@@ -215,6 +253,12 @@ func (s *ListingService) GetAllListings(ctx context.Context, opts *models.Listin
 		totalPages = 1
 	}
 
+	nextCursor := ""
+	if len(listings) == limit {
+		last := listings[len(listings)-1]
+		nextCursor = fmt.Sprintf("%d_%d", last.CreatedAt.UTC().UnixMilli(), last.ID)
+	}
+
 	return &models.PaginatedListings{
 		Listings: listings,
 		Pagination: models.ListingPagination{
@@ -222,6 +266,7 @@ func (s *ListingService) GetAllListings(ctx context.Context, opts *models.Listin
 			Limit:      limit,
 			Total:      total,
 			TotalPages: totalPages,
+			NextCursor: nextCursor,
 		},
 	}, nil
 }
@@ -244,10 +289,10 @@ func (s *ListingService) CreateListing(ctx context.Context, userID int, req *mod
 	var newID int
 	err := database.DB.QueryRowContext(ctx, `
 		INSERT INTO food_listings (
-			user_id, title, description, category, quantity, unit, price, expiry_date, 
+			user_id, title, description, category, quantity, remaining_quantity, unit, price, expiry_date, 
 			pickup_address, pickup_instructions, image_urls, dietary_preferences, 
 			latitude, longitude, has_safety_checklist, is_template
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) 
+		) VALUES ($1, $2, $3, $4, $5, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) 
 		RETURNING id`,
 		userID, strings.TrimSpace(req.Title), req.Description, req.Category, req.Quantity, req.Unit,
 		req.Price, req.ExpiryDate, strings.TrimSpace(req.PickupAddress), req.PickupInstructions,
@@ -291,11 +336,11 @@ func (s *ListingService) CreateListing(ctx context.Context, userID int, req *mod
 
 func (s *ListingService) GetOne(ctx context.Context, id int, currentUser *models.User) (*models.FoodListing, error) {
 	q := fmt.Sprintf(`
-		SELECT fl.*, u.name as donor_name, u.organization as donor_org, u.phone as donor_phone, 
+		SELECT %s, u.name as donor_name, u.organization as donor_org, u.phone as donor_phone, 
 		       GREATEST(%s, 0) AS remaining 
 		FROM food_listings fl 
 		JOIN users u ON fl.user_id = u.id 
-		WHERE fl.id = $1`, database.RemainingSQL)
+		WHERE fl.id = $1`, listingBaseCols, database.RemainingSQL)
 
 	var l models.FoodListing
 	var rawImages, rawDietary []byte
@@ -538,10 +583,10 @@ func (s *ListingService) CloseListing(ctx context.Context, id, userID int) error
 
 func (s *ListingService) GetMine(ctx context.Context, userID int) ([]models.FoodListing, error) {
 	q := fmt.Sprintf(`
-		SELECT fl.*, GREATEST(%s, 0) AS remaining 
+		SELECT %s, GREATEST(%s, 0) AS remaining 
 		FROM food_listings fl 
 		WHERE fl.user_id = $1 AND fl.is_template = false 
-		ORDER BY fl.created_at DESC`, database.RemainingSQL)
+		ORDER BY fl.created_at DESC`, listingBaseCols, database.RemainingSQL)
 
 	rows, err := database.DB.QueryContext(ctx, q, userID)
 	if err != nil {
@@ -582,7 +627,8 @@ func (s *ListingService) GetMine(ctx context.Context, userID int) ([]models.Food
 }
 
 func (s *ListingService) GetTemplates(ctx context.Context, userID int) ([]models.FoodListing, error) {
-	rows, err := database.DB.QueryContext(ctx, "SELECT * FROM food_listings WHERE user_id = $1 AND is_template = true ORDER BY created_at DESC", userID)
+	q := fmt.Sprintf("SELECT %s FROM food_listings fl WHERE fl.user_id = $1 AND fl.is_template = true ORDER BY fl.created_at DESC", listingBaseCols)
+	rows, err := database.DB.QueryContext(ctx, q, userID)
 	if err != nil {
 		return nil, err
 	}

@@ -12,8 +12,9 @@ type Availability struct {
 	Quantity  int
 }
 
-const RemainingSQL = `(fl.quantity
-  - COALESCE((SELECT SUM(quantity) FROM reservations WHERE food_listing_id = fl.id AND status IN ('pending','approved','collected')), 0))`
+// RemainingSQL reads the denormalized remaining_quantity column maintained atomically inside reservation transactions.
+// Eliminates per-row correlated subqueries at 1M+ listings scale.
+const RemainingSQL = `fl.remaining_quantity`
 
 // GetAvailability retrieves remaining portions for a listing using the global DB connection.
 func GetAvailability(ctx context.Context, listingID int) (Availability, error) {
@@ -67,19 +68,20 @@ func GetAvailabilityTx(ctx context.Context, tx *sql.Tx, listingID int) (Availabi
 	}, nil
 }
 
-// RecomputeListingStatus evaluates availability and updates status using the global DB connection.
+// RecomputeListingStatus evaluates availability and updates status and remaining_quantity using the global DB connection.
 func RecomputeListingStatus(ctx context.Context, listingID int) error {
 	return RecomputeListingStatusTx(ctx, nil, listingID)
 }
 
-// RecomputeListingStatusTx evaluates availability and updates status within an active transaction if provided.
+// RecomputeListingStatusTx evaluates availability and updates status and remaining_quantity within an active transaction if provided.
 func RecomputeListingStatusTx(ctx context.Context, tx *sql.Tx, listingID int) error {
 	var currentStatus string
+	var currentRemaining int
 	var err error
 	if tx != nil {
-		err = tx.QueryRowContext(ctx, "SELECT status FROM food_listings WHERE id = $1", listingID).Scan(&currentStatus)
+		err = tx.QueryRowContext(ctx, "SELECT status, remaining_quantity FROM food_listings WHERE id = $1", listingID).Scan(&currentStatus, &currentRemaining)
 	} else {
-		err = DB.QueryRowContext(ctx, "SELECT status FROM food_listings WHERE id = $1", listingID).Scan(&currentStatus)
+		err = DB.QueryRowContext(ctx, "SELECT status, remaining_quantity FROM food_listings WHERE id = $1", listingID).Scan(&currentStatus, &currentRemaining)
 	}
 	if err != nil {
 		return err
@@ -103,16 +105,16 @@ func RecomputeListingStatusTx(ctx context.Context, tx *sql.Tx, listingID int) er
 		nextStatus = "collected"
 	}
 
-	if nextStatus != currentStatus {
+	if nextStatus != currentStatus || avail.Remaining != currentRemaining {
 		updateQuery := `
 			UPDATE food_listings 
-			SET status = $1 
-			WHERE id = $2 AND status NOT IN ('expired','cancelled','collected')`
+			SET status = $1, remaining_quantity = $2
+			WHERE id = $3 AND status NOT IN ('expired','cancelled','collected')`
 
 		if tx != nil {
-			_, err = tx.ExecContext(ctx, updateQuery, nextStatus, listingID)
+			_, err = tx.ExecContext(ctx, updateQuery, nextStatus, avail.Remaining, listingID)
 		} else {
-			_, err = DB.ExecContext(ctx, updateQuery, nextStatus, listingID)
+			_, err = DB.ExecContext(ctx, updateQuery, nextStatus, avail.Remaining, listingID)
 		}
 		return err
 	}

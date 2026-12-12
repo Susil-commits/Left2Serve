@@ -59,6 +59,7 @@ func Initialize(ctx context.Context, db *sql.DB) error {
 			description TEXT,
 			category VARCHAR(20) NOT NULL CHECK (category IN ('event','restaurant','hotel','caterer','household')),
 			quantity INT NOT NULL,
+			remaining_quantity INT NOT NULL DEFAULT 0,
 			unit VARCHAR(50) NOT NULL DEFAULT 'servings',
 			price NUMERIC(10,2) DEFAULT 0,
 			expiry_date TIMESTAMP NOT NULL,
@@ -217,6 +218,19 @@ func Initialize(ctx context.Context, db *sql.DB) error {
 	_ = addColumnIfMissing(ctx, db, "food_listings", "dietary_preferences", "dietary_preferences JSONB DEFAULT '[]'")
 	_ = addColumnIfMissing(ctx, db, "food_listings", "has_safety_checklist", "has_safety_checklist BOOLEAN DEFAULT FALSE")
 	_ = addColumnIfMissing(ctx, db, "food_listings", "is_template", "is_template BOOLEAN DEFAULT FALSE")
+	_ = addColumnIfMissing(ctx, db, "food_listings", "remaining_quantity", "remaining_quantity INT NOT NULL DEFAULT 0")
+
+	// Backfill remaining_quantity on startup for existing rows to keep denormalized inventory accurate
+	_, _ = db.ExecContext(ctx, `
+		UPDATE food_listings fl
+		SET remaining_quantity = GREATEST(
+			fl.quantity - COALESCE((
+				SELECT SUM(r.quantity) FROM reservations r
+				WHERE r.food_listing_id = fl.id AND r.status IN ('pending','approved','collected')
+			), 0),
+			0
+		)
+		WHERE fl.status IN ('available', 'reserved')`)
 
 	_ = addColumnIfMissing(ctx, db, "reservations", "payment_method", "payment_method VARCHAR(20) NOT NULL DEFAULT 'none'")
 	_ = addColumnIfMissing(ctx, db, "reservations", "payment_status", "payment_status VARCHAR(20) NOT NULL DEFAULT 'pending'")
@@ -231,8 +245,12 @@ func Initialize(ctx context.Context, db *sql.DB) error {
 		"CREATE INDEX IF NOT EXISTS idx_food_listings_status ON food_listings(status)",
 		"CREATE INDEX IF NOT EXISTS idx_food_listings_user ON food_listings(user_id)",
 		"CREATE INDEX IF NOT EXISTS idx_food_listings_expiry ON food_listings(expiry_date)",
+		"CREATE INDEX IF NOT EXISTS idx_food_listings_feed_cover ON food_listings(status, is_template, expiry_date, created_at DESC, id DESC)",
 		"CREATE INDEX IF NOT EXISTS idx_reservations_user ON reservations(user_id)",
 		"CREATE INDEX IF NOT EXISTS idx_reservations_listing ON reservations(food_listing_id)",
+		"CREATE INDEX IF NOT EXISTS idx_reservations_listing_status ON reservations(food_listing_id, status) INCLUDE (quantity)",
+		"CREATE INDEX IF NOT EXISTS idx_reservations_status ON reservations(status)",
+		"CREATE INDEX IF NOT EXISTS idx_users_role ON users(role)",
 		"CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read, created_at)",
 		"CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at)",
 		"CREATE INDEX IF NOT EXISTS idx_reviews_reviewee ON reviews(reviewee_id)",

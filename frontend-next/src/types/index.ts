@@ -31,7 +31,30 @@ export interface PaginatedListings {
     limit: number;
     total: number;
     totalPages: number;
+    nextCursor?: string;
   };
+}
+
+export interface Reservation {
+  id: number;
+  food_listing_id: number;
+  user_id: number;
+  quantity: number;
+  status: 'pending' | 'approved' | 'collected' | 'cancelled';
+  payment_method: string;
+  payment_status: string;
+  amount: number;
+  pickup_time?: string;
+  notes?: string;
+  created_at: string;
+  food_title?: string;
+  pickup_address?: string;
+  donor_name?: string;
+  donor_org?: string;
+  donor_phone?: string;
+  reserver_name?: string;
+  reserver_org?: string;
+  reserver_phone?: string;
 }
 
 export interface ImpactStats {

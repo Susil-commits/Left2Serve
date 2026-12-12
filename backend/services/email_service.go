@@ -2,44 +2,118 @@ package services
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
 	"net/smtp"
 	"strings"
+	"sync"
 	"time"
 
 	"left2serve/backend/config"
 )
 
+type emailJob struct {
+	to       string
+	subject  string
+	htmlBody string
+	textBody string
+}
+
 type EmailService struct {
-	cfg *config.Config
+	cfg    *config.Config
+	queue  chan emailJob
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+	closed bool
+	mu     sync.Mutex
 }
 
 var GlobalEmailService *EmailService
 
 func InitEmailService(cfg *config.Config) {
-	GlobalEmailService = &EmailService{cfg: cfg}
+	ctx, cancel := context.WithCancel(context.Background())
+	svc := &EmailService{
+		cfg:    cfg,
+		queue:  make(chan emailJob, 500),
+		ctx:    ctx,
+		cancel: cancel,
+	}
+
+	// Start bounded 3-worker pool to prevent unbounded goroutine spikes at 1M+ scale
+	for i := 0; i < 3; i++ {
+		svc.wg.Add(1)
+		go svc.worker()
+	}
+
+	GlobalEmailService = svc
+}
+
+func StopEmailService() {
+	if GlobalEmailService == nil {
+		return
+	}
+	GlobalEmailService.mu.Lock()
+	if GlobalEmailService.closed {
+		GlobalEmailService.mu.Unlock()
+		return
+	}
+	GlobalEmailService.closed = true
+	GlobalEmailService.mu.Unlock()
+
+	GlobalEmailService.cancel()
+	close(GlobalEmailService.queue)
+	GlobalEmailService.wg.Wait()
+}
+
+func (s *EmailService) worker() {
+	defer s.wg.Done()
+	for job := range s.queue {
+		s.sendWithRetry(job)
+	}
+}
+
+func (s *EmailService) sendWithRetry(job emailJob) {
+	maxAttempts := 3
+	delay := 1 * time.Second
+
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		err := s.executeSend(job.to, job.subject, job.htmlBody, job.textBody)
+		if err == nil {
+			return
+		}
+		log.Printf("Email send attempt %d failed: %v\n", attempt, err)
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		delay *= 2
+	}
+	log.Printf("Email to %s failed after %d attempts\n", job.to, maxAttempts)
 }
 
 func (s *EmailService) SendEmail(to, subject, htmlBody, textBody string) {
-	go func() {
-		// Retry with backoff up to 3 times
-		maxAttempts := 3
-		delay := 1 * time.Second
+	if s == nil {
+		return
+	}
+	job := emailJob{to: to, subject: subject, htmlBody: htmlBody, textBody: textBody}
 
-		for attempt := 1; attempt <= maxAttempts; attempt++ {
-			err := s.executeSend(to, subject, htmlBody, textBody)
-			if err == nil {
-				return
-			}
-			log.Printf("Email send attempt %d failed: %v\n", attempt, err)
-			time.Sleep(delay)
-			delay *= 2
-		}
-		log.Printf("Email to %s failed after %d attempts\n", to, maxAttempts)
-	}()
+	s.mu.Lock()
+	if s.closed || s.queue == nil {
+		s.mu.Unlock()
+		return
+	}
+	select {
+	case s.queue <- job:
+		s.mu.Unlock()
+	default:
+		s.mu.Unlock()
+		log.Printf("Warning: email queue full, dropping non-critical email to %s\n", to)
+	}
 }
 
 func (s *EmailService) executeSend(to, subject, htmlBody, textBody string) error {

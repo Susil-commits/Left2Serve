@@ -74,6 +74,7 @@ type ListingQueryOptions struct {
 	Search   string
 	Sort     string
 	Dietary  string
+	Cursor   string
 	Page     int
 	Limit    int
 	Lat      *float64
@@ -82,10 +83,11 @@ type ListingQueryOptions struct {
 }
 
 type ListingPagination struct {
-	Page       int `json:"page"`
-	Limit      int `json:"limit"`
-	Total      int `json:"total"`
-	TotalPages int `json:"totalPages"`
+	Page       int    `json:"page"`
+	Limit      int    `json:"limit"`
+	Total      int    `json:"total"`
+	TotalPages int    `json:"totalPages"`
+	NextCursor string `json:"nextCursor,omitempty"`
 }
 
 type PaginatedListings struct {

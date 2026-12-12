@@ -348,6 +348,7 @@ func (s *AuthService) UpdatePassword(ctx context.Context, userID int, role strin
 	if err != nil {
 		return nil, err
 	}
+	middleware.InvalidateUserAuthCache(userID)
 
 	user := &models.User{
 		ID:           userID,
@@ -369,6 +370,16 @@ func (s *AuthService) UpdatePassword(ctx context.Context, userID int, role strin
 	}, nil
 }
 
+func primaryClientURL(clientURL string) string {
+	for _, part := range strings.Split(clientURL, ",") {
+		trimmed := strings.TrimSpace(part)
+		if trimmed != "" {
+			return strings.TrimRight(trimmed, "/")
+		}
+	}
+	return "http://localhost:3000"
+}
+
 func (s *AuthService) ForgotPassword(ctx context.Context, req *models.ForgotPasswordRequest) (map[string]any, error) {
 	normalizedEmail := strings.ToLower(strings.TrimSpace(req.Email))
 
@@ -388,7 +399,7 @@ func (s *AuthService) ForgotPassword(ctx context.Context, req *models.ForgotPass
 		return nil, err
 	}
 
-	resetLink := fmt.Sprintf("%s/reset-password?token=%s", s.cfg.ClientURL, token)
+	resetLink := fmt.Sprintf("%s/reset-password?token=%s", primaryClientURL(s.cfg.ClientURL), token)
 	if GlobalEmailService != nil {
 		GlobalEmailService.SendPasswordResetEmail(normalizedEmail, name, resetLink)
 	}
@@ -418,6 +429,7 @@ func (s *AuthService) ResetPassword(ctx context.Context, req *models.ResetPasswo
 	if err != nil {
 		return nil, err
 	}
+	middleware.InvalidateUserAuthCache(userID)
 
 	return map[string]any{"message": "Password has been reset successfully. You can now log in."}, nil
 }

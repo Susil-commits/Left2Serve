@@ -3,15 +3,28 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import {
+  AlertCircle,
+  ArrowRight,
+  Building2,
+  CalendarHeart,
+  Camera,
+  CheckCircle2,
+  ChefHat,
+  Home as HomeIcon,
+  ShieldCheck,
+  Sparkles,
+  Utensils,
+} from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 const categories = [
-  { value: 'restaurant', label: 'Restaurant', icon: '🍽️', desc: 'Surplus meal preps or daily buffet surplus' },
-  { value: 'event', label: 'Event / Wedding', icon: '🎉', desc: 'Unserved trays from banquets and weddings' },
-  { value: 'hotel', label: 'Hotel & Dining', icon: '🏨', desc: 'High-volume breakfast or lunch buffet recovery' },
-  { value: 'caterer', label: 'Caterer', icon: '🍱', desc: 'Pre-packaged box lunches or catering trays' },
-  { value: 'household', label: 'Household', icon: '🏠', desc: 'Unopened, packaged groceries or home baking' },
-];
+  { value: 'restaurant', label: 'Restaurant', icon: Utensils, desc: 'Surplus meal preps or daily buffet items' },
+  { value: 'event', label: 'Event / Banquet', icon: CalendarHeart, desc: 'Unserved trays from weddings or conferences' },
+  { value: 'hotel', label: 'Hotel Kitchen', icon: Building2, desc: 'High-volume breakfast or dinner recovery' },
+  { value: 'caterer', label: 'Caterer', icon: ChefHat, desc: 'Pre-packaged box meals or catering trays' },
+  { value: 'household', label: 'Household', icon: HomeIcon, desc: 'Sealed groceries or home-cooked surplus' },
+] as const;
 
 const dietaryOptions = [
   'Vegetarian',
@@ -23,6 +36,11 @@ const dietaryOptions = [
   'Kosher',
 ];
 
+function computeExpiryInputValue(hoursAhead: number): string {
+  const d = new Date(Date.now() + hoursAhead * 3600 * 1000);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 export default function CreateListingPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -30,18 +48,13 @@ export default function CreateListingPage() {
   const [quantity, setQuantity] = useState('10');
   const [unit, setUnit] = useState('servings');
   const [price, setPrice] = useState('0');
-  const [expiryDate, setExpiryDate] = useState(() => {
-    // Default expiry 4 hours from now
-    const d = new Date(Date.now() + 4 * 3600 * 1000);
-    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  });
+  const [expiryDate, setExpiryDate] = useState(() => computeExpiryInputValue(4));
   const [pickupAddress, setPickupAddress] = useState('');
   const [pickupInstructions, setPickupInstructions] = useState('');
   const [dietary, setDietary] = useState<string[]>([]);
   const [hasSafetyChecklist, setHasSafetyChecklist] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
 
-  // States
   const { user, token } = useAuth();
   const router = useRouter();
   const [aiGenerating, setAiGenerating] = useState(false);
@@ -60,14 +73,12 @@ export default function CreateListingPage() {
   };
 
   const setQuickExpiry = (hours: number) => {
-    const d = new Date(Date.now() + hours * 3600 * 1000);
-    setExpiryDate(new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+    setExpiryDate(computeExpiryInputValue(hours));
   };
 
-  // AI Description Generator (Calls Gemini API via Backend)
   const handleGenerateDescription = async () => {
     if (!title) {
-      setErrorMsg('Please enter a meal title first before generating AI description.');
+      setErrorMsg('Enter a meal title before generating an AI description.');
       return;
     }
     setErrorMsg('');
@@ -86,16 +97,17 @@ export default function CreateListingPage() {
       });
 
       if (!res.ok) {
-        // Fallback generator if token missing or unauthenticated
-        const fallbackDesc = `Freshly prepared ${title.toLowerCase()} from our ${category} kitchen. Handled under food safety standards, ready for rapid pickup and community distribution.`;
-        setDescription(fallbackDesc);
+        setDescription(
+          `Freshly prepared ${title.toLowerCase()} from our ${category} kitchen. Packaged under food safety guidelines and ready for immediate pickup.`
+        );
       } else {
         const data = await res.json();
         setDescription(data.description || data.text || '');
       }
     } catch {
-      const fallbackDesc = `Freshly prepared ${title.toLowerCase()} from our ${category} kitchen. Handled under food safety standards, ready for rapid pickup and community distribution.`;
-      setDescription(fallbackDesc);
+      setDescription(
+        `Freshly prepared ${title.toLowerCase()} from our ${category} kitchen. Packaged under food safety guidelines and ready for immediate pickup.`
+      );
     } finally {
       setAiGenerating(false);
     }
@@ -135,7 +147,7 @@ export default function CreateListingPage() {
 
   const handleAnalyzeImage = async () => {
     if (!imageUrl) {
-      setErrorMsg('Upload or paste a meal photo URL first to run AI vision analysis.');
+      setErrorMsg('Upload or paste an image URL first to run AI vision analysis.');
       return;
     }
     const authToken = token || (typeof window !== 'undefined' ? localStorage.getItem('token') : null);
@@ -173,7 +185,7 @@ export default function CreateListingPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !quantity || !pickupAddress || !hasSafetyChecklist) {
-      setErrorMsg('Please fill in all mandatory fields and confirm food safety standards.');
+      setErrorMsg('Complete all required fields and confirm the food safety checklist.');
       return;
     }
 
@@ -209,7 +221,6 @@ export default function CreateListingPage() {
       });
 
       if (res.status === 401 || res.status === 403) {
-        // Unauthenticated or not donor role: redirect to Next.js login
         router.push('/login?redirect=/donor/create');
         return;
       }
@@ -222,8 +233,7 @@ export default function CreateListingPage() {
       const created = await res.json();
       setSubmitted(created.id || 1);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'An error occurred';
-      setErrorMsg(msg);
+      setErrorMsg(err instanceof Error ? err.message : 'An error occurred');
     } finally {
       setSubmitting(false);
     }
@@ -231,34 +241,31 @@ export default function CreateListingPage() {
 
   if (submitted) {
     return (
-      <div className="max-w-2xl mx-auto px-4 py-20 text-center">
-        <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center text-3xl mx-auto mb-6">
-          ✓
+      <div className="max-w-xl mx-auto px-4 py-20 text-center">
+        <div className="w-14 h-14 bg-emerald-50 border border-emerald-200 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto mb-6">
+          <CheckCircle2 className="w-7 h-7" />
         </div>
-        <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">
-          Surplus Food Listed Successfully!
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+          Surplus batch published
         </h1>
         <p className="mt-3 text-slate-600 text-sm max-w-md mx-auto leading-relaxed">
-          Your listing has been queued for real-time proximity matching. Local shelters, NGOs, and volunteers within your radius are being notified.
+          Your batch has been queued for proximity matching. Nearby NGOs and volunteer drivers within range are being alerted.
         </p>
 
-        <div className="mt-8 flex justify-center gap-4">
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
           <Link
             href={`/listings/${submitted}`}
-            className="px-6 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold text-sm shadow transition-colors"
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-semibold text-sm transition-colors"
           >
-            View Listing Page →
+            <span>View Batch Page</span>
+            <ArrowRight className="w-4 h-4" />
           </Link>
-          <button
-            onClick={() => {
-              setSubmitted(null);
-              setTitle('');
-              setDescription('');
-            }}
-            className="px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-sm transition-colors"
+          <Link
+            href="/reservations"
+            className="px-5 py-2.5 bg-white border border-stone-200 hover:bg-stone-50 text-slate-800 rounded-xl font-semibold text-sm transition-colors"
           >
-            List Another Batch
-          </button>
+            Open Donor Dispatch
+          </Link>
         </div>
       </div>
     );
@@ -267,69 +274,111 @@ export default function CreateListingPage() {
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10">
       <div className="mb-8">
-        <span className="text-xs font-bold uppercase tracking-wider text-red-600">
-          Donor Portal
-        </span>
-        <h1 className="text-3xl font-black text-slate-900 tracking-tight mt-1">
-          Donate Surplus Meals
+        <div className="text-xs font-semibold uppercase tracking-wider text-rose-600">
+          Donor Intake
+        </div>
+        <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight mt-1">
+          Publish Surplus Food Batch
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          List surplus kitchen items in seconds. Powered by Gemini AI for auto-formatting.
+          Standardized batch intake with optional photo analysis and Gemini AI formatting.
         </p>
       </div>
 
       {!user && (
-        <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-900 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span>💡</span>
-            <span>You are drafting as a guest. You will need to sign in as a food donor to publish.</span>
-          </div>
-          <Link href="/login?redirect=/donor/create" className="font-bold underline text-amber-800 hover:text-amber-950">
-            Sign In Now
+        <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between gap-4">
+          <span>Drafting as guest. Sign in with a Donor account to publish live batches.</span>
+          <Link href="/login?redirect=/donor/create" className="font-bold underline shrink-0">
+            Sign In
           </Link>
         </div>
       )}
 
       {errorMsg && (
-        <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-700 font-semibold flex items-center gap-2">
-          <span>⚠️</span>
+        <div className="mb-6 p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-semibold flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-8 bg-white p-6 sm:p-10 rounded-3xl border border-slate-200 shadow-sm">
+      <form onSubmit={handleSubmit} className="space-y-8 bg-white p-6 sm:p-8 rounded-2xl border border-stone-200">
         {/* Category Picker */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-3">
-            1. Donor Source Category *
+            1. Source Category
           </label>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {categories.map((cat) => {
               const isSelected = category === cat.value;
+              const Icon = cat.icon;
               return (
                 <button
                   type="button"
                   key={cat.value}
-                  onClick={() => setCategory(cat.value as typeof category)}
-                  className={`p-3.5 rounded-2xl border text-left transition-all ${
+                  onClick={() => setCategory(cat.value)}
+                  className={`p-3.5 rounded-xl border text-left transition-all ${
                     isSelected
-                      ? 'border-red-500 bg-red-50/50 shadow-xs ring-2 ring-red-500/20'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                      ? 'border-rose-600 bg-rose-50/60 ring-2 ring-rose-600/15'
+                      : 'border-stone-200 hover:border-stone-300 bg-white'
                   }`}
                 >
-                  <div className="text-2xl">{cat.icon}</div>
+                  <Icon className={`w-4 h-4 ${isSelected ? 'text-rose-600' : 'text-slate-500'}`} />
                   <div className="mt-2 font-bold text-xs text-slate-900">{cat.label}</div>
-                  <div className="text-[10px] text-slate-500 mt-0.5 leading-snug">{cat.desc}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">{cat.desc}</div>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Meal Title & AI Assistant */}
+        {/* Meal Photo & Vision */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-            2. Food Description & AI Assist *
+            2. Photo &amp; AI Vision Scan (Optional)
+          </label>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <label className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-stone-300 bg-stone-50 hover:bg-stone-100 text-xs font-semibold text-slate-700 cursor-pointer">
+              <Camera className="w-4 h-4 text-slate-500" />
+              <span>{uploadingImage ? 'Uploading...' : 'Upload Photo'}</span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleFileUpload}
+                disabled={uploadingImage}
+                className="hidden"
+              />
+            </label>
+            <input
+              type="url"
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
+              placeholder="Or paste hosted photo URL..."
+              className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+            />
+            {imageUrl && (
+              <button
+                type="button"
+                onClick={handleAnalyzeImage}
+                disabled={analyzingImage}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{analyzingImage ? 'Analyzing...' : 'Auto-Fill from Photo'}</span>
+              </button>
+            )}
+          </div>
+          {imageUrl && (
+            <div className="mt-3 w-32 h-24 rounded-xl overflow-hidden border border-stone-200 bg-stone-100">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={imageUrl} alt="Meal preview" className="w-full h-full object-cover" />
+            </div>
+          )}
+        </div>
+
+        {/* Title & Description */}
+        <div>
+          <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
+            3. Batch Details
           </label>
           <div className="space-y-3">
             <input
@@ -337,8 +386,8 @@ export default function CreateListingPage() {
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. 20 Fresh Sandwiches, Veg Biryani Trays, Pasta Salad"
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition-colors"
+              placeholder="e.g. Vegetable Biryani Trays, Fresh Bakery Loaves"
+              className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
             />
 
             <div className="relative">
@@ -346,27 +395,27 @@ export default function CreateListingPage() {
                 rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Details on food packaging, temperature upon packaging, ingredients..."
-                className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition-colors text-slate-800"
+                placeholder="Packaging format, temperature state, allergen notes..."
+                className="w-full px-4 py-3 pb-12 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 text-slate-800"
               />
               <button
                 type="button"
                 onClick={handleGenerateDescription}
                 disabled={aiGenerating}
-                className="absolute bottom-3 right-3 px-3 py-1.5 rounded-lg bg-red-500 hover:bg-red-600 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all disabled:opacity-50"
+                className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors disabled:opacity-50"
               >
-                <span>✨</span>
-                <span>{aiGenerating ? 'AI Generating...' : 'AI Enhance'}</span>
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{aiGenerating ? 'Generating...' : 'AI Enhance'}</span>
               </button>
             </div>
           </div>
         </div>
 
-        {/* Quantity, Unit & Pricing */}
+        {/* Quantity, Unit & Price */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-              Portions / Quantity *
+              Quantity
             </label>
             <input
               type="number"
@@ -374,7 +423,7 @@ export default function CreateListingPage() {
               required
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+              className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
             />
           </div>
 
@@ -385,9 +434,9 @@ export default function CreateListingPage() {
             <select
               value={unit}
               onChange={(e) => setUnit(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 bg-white"
+              className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 bg-white"
             >
-              <option value="servings">Servings / Meals</option>
+              <option value="servings">Servings</option>
               <option value="boxes">Food Boxes</option>
               <option value="trays">Trays</option>
               <option value="kg">Kilograms (kg)</option>
@@ -397,15 +446,15 @@ export default function CreateListingPage() {
 
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-              Cost to Recipient (₹)
+              Cost (INR)
             </label>
             <input
               type="number"
               min="0"
               value={price}
               onChange={(e) => setPrice(e.target.value)}
-              placeholder="0 (Free Donation)"
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+              placeholder="0 (Free)"
+              className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
             />
           </div>
         </div>
@@ -414,30 +463,23 @@ export default function CreateListingPage() {
         <div>
           <div className="flex items-center justify-between mb-2">
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
-              Pickup Expiry Window *
+              Pickup Cutoff Window
             </label>
-            <div className="flex gap-1.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setQuickExpiry(2)}
-                className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 hover:bg-slate-200 text-[11px]"
-              >
-                +2 Hours
-              </button>
-              <button
-                type="button"
-                onClick={() => setQuickExpiry(4)}
-                className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 hover:bg-slate-200 text-[11px]"
-              >
-                +4 Hours
-              </button>
-              <button
-                type="button"
-                onClick={() => setQuickExpiry(8)}
-                className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 hover:bg-slate-200 text-[11px]"
-              >
-                Tonight
-              </button>
+            <div className="flex gap-1.5">
+              {[
+                { label: '+2h', hours: 2 },
+                { label: '+4h', hours: 4 },
+                { label: '+8h', hours: 8 },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => setQuickExpiry(opt.hours)}
+                  className="px-2.5 py-1 rounded-md bg-stone-100 hover:bg-stone-200 text-slate-700 text-[11px] font-mono font-semibold"
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
           <input
@@ -445,14 +487,14 @@ export default function CreateListingPage() {
             required
             value={expiryDate}
             onChange={(e) => setExpiryDate(e.target.value)}
-            className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+            className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
           />
         </div>
 
-        {/* Dietary Preferences */}
+        {/* Dietary Tags */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-            Dietary Tags
+            Dietary Classification
           </label>
           <div className="flex flex-wrap gap-2">
             {dietaryOptions.map((item) => {
@@ -462,115 +504,78 @@ export default function CreateListingPage() {
                   type="button"
                   key={item}
                   onClick={() => toggleDietary(item)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                     isSelected
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-stone-50 text-slate-600 border-stone-200 hover:bg-stone-100'
                   }`}
                 >
-                  {isSelected ? '✓ ' : ''}{item}
+                  {item}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Location & Instructions */}
+        {/* Location */}
         <div className="space-y-4">
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-              Pickup Address *
+              Pickup Address
             </label>
             <input
               type="text"
               required
               value={pickupAddress}
               onChange={(e) => setPickupAddress(e.target.value)}
-              placeholder="e.g. 142 Indiranagar 100ft Road, Bangalore"
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+              placeholder="e.g. 142 Indiranagar 100ft Road, Bengaluru"
+              className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
             />
           </div>
 
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-              Pickup Instructions (Optional)
+              Handover Instructions (Optional)
             </label>
             <input
               type="text"
               value={pickupInstructions}
               onChange={(e) => setPickupInstructions(e.target.value)}
-              placeholder="e.g. Ask for kitchen manager John at rear loading dock"
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+              placeholder="e.g. Ask for shift lead at service entrance"
+              className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
             />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-              Meal Photo Upload or URL (Optional)
-            </label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <label className="inline-flex items-center justify-center px-4 py-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer">
-                <span>{uploadingImage ? 'Uploading...' : '📷 Upload Photo'}</span>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={handleFileUpload}
-                  disabled={uploadingImage}
-                  className="hidden"
-                />
-              </label>
-              <input
-                type="url"
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="https://images.unsplash.com/..."
-                className="flex-1 px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
-              />
-              {imageUrl && (
-                <button
-                  type="button"
-                  onClick={handleAnalyzeImage}
-                  disabled={analyzingImage}
-                  className="px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold whitespace-nowrap disabled:opacity-50"
-                >
-                  {analyzingImage ? 'Scanning...' : '🤖 AI Auto-Fill'}
-                </button>
-              )}
-            </div>
           </div>
         </div>
 
-        {/* Safety Checklist Toggle */}
-        <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-100">
+        {/* Safety Attestation */}
+        <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-200">
           <label className="flex items-start gap-3 cursor-pointer">
             <input
               type="checkbox"
               required
               checked={hasSafetyChecklist}
               onChange={(e) => setHasSafetyChecklist(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded text-emerald-600 focus:ring-emerald-500 border-emerald-300"
+              className="mt-0.5 h-4 w-4 rounded text-emerald-600 focus:ring-emerald-500 border-emerald-300"
             />
-            <div className="text-xs text-emerald-900 leading-relaxed font-medium">
-              <span className="font-bold">Food Safety & Hygiene Guarantee:</span> I confirm that this food was prepared under clean, hygienic conditions, stored at safe temperatures, and is packaged in food-safe containers for distribution.
+            <div className="text-xs text-emerald-950 leading-relaxed">
+              <span className="font-bold inline-flex items-center gap-1 mr-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+                Food Safety Attestation:
+              </span>
+              I confirm this batch was prepared hygienically, held at safe temperatures, and sealed in food-grade containers.
             </div>
           </label>
         </div>
 
-        {/* Submit Button */}
-        <div>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full py-4 px-6 rounded-2xl bg-red-500 hover:bg-red-600 text-white font-bold text-base shadow-md transition-all transform hover:-translate-y-0.5 disabled:opacity-50"
-          >
-            {submitting ? 'Broadcasting Surplus Food...' : 'Publish Surplus Food Listing →'}
-          </button>
-          <p className="mt-2.5 text-center text-[11px] text-slate-400">
-            Publishing notifies matching NGOs and volunteer drivers within your radius.
-          </p>
-        </div>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm shadow-xs transition-colors disabled:opacity-50"
+        >
+          <span>{submitting ? 'Publishing Batch...' : 'Publish Surplus Batch'}</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
       </form>
     </div>
   );
 }
-

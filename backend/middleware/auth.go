@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,7 +14,24 @@ import (
 	"left2serve/backend/config"
 	"left2serve/backend/database"
 	"left2serve/backend/models"
+	"left2serve/backend/utils"
 )
+
+type cachedAuthState struct {
+	TokenVersion int  `json:"tv"`
+	IsActive     bool `json:"active"`
+}
+
+func authCacheKey(userID int) string {
+	return fmt.Sprintf("auth:v1:user:%d", userID)
+}
+
+// InvalidateUserAuthCache evicts cached token_version/is_active state when credentials or status change.
+func InvalidateUserAuthCache(userID int) {
+	if userID > 0 {
+		utils.CacheDel(authCacheKey(userID))
+	}
+}
 
 type JWTClaims struct {
 	ID   int    `json:"id"`
@@ -73,16 +91,32 @@ func VerifyToken(tokenString string, cfg *config.Config) (*JWTClaims, error) {
 		return claims, nil
 	}
 
-	// Validate against database
+	// Validate against cache first, then database to handle 1M+ scale without per-request DB hits
 	if database.DB != nil {
 		var tokenVersion int
 		var isActive bool
-		err = database.DB.QueryRow("SELECT token_version, is_active FROM users WHERE id = $1", claims.ID).Scan(&tokenVersion, &isActive)
-		if err != nil {
-			if err == sql.ErrNoRows {
-				return nil, errors.New("user not found")
+		cacheHit := false
+
+		if raw, ok := utils.CacheGet(authCacheKey(claims.ID)); ok {
+			var state cachedAuthState
+			if jsonErr := json.Unmarshal([]byte(raw), &state); jsonErr == nil {
+				tokenVersion = state.TokenVersion
+				isActive = state.IsActive
+				cacheHit = true
 			}
-			return nil, err
+		}
+
+		if !cacheHit {
+			err = database.GetReadDB().QueryRow("SELECT token_version, is_active FROM users WHERE id = $1", claims.ID).Scan(&tokenVersion, &isActive)
+			if err != nil {
+				if err == sql.ErrNoRows {
+					return nil, errors.New("user not found")
+				}
+				return nil, err
+			}
+			if encoded, mErr := json.Marshal(cachedAuthState{TokenVersion: tokenVersion, IsActive: isActive}); mErr == nil {
+				utils.CacheSet(authCacheKey(claims.ID), string(encoded), 60*time.Second)
+			}
 		}
 
 		if !isActive {

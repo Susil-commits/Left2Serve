@@ -1,18 +1,30 @@
 import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
+import { Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { AuthProvider } from '@/context/AuthContext';
 
-const inter = Inter({ subsets: ['latin'] });
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  variable: '--font-sans',
+  display: 'swap',
+});
+
+const mono = JetBrains_Mono({
+  subsets: ['latin'],
+  variable: '--font-mono',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
-  title: 'Left2Serve | Surplus Food Rescue Network',
-  description: 'Hyperlocal surplus food rescue platform connecting restaurants, caterers, and donors with NGOs, shelters, and volunteers.',
+  title: 'Left2Serve — Hyperlocal Surplus Food Redistribution',
+  description:
+    'Verified surplus food logistics connecting restaurants, hotels, and caterers with NGOs, shelters, and volunteer drivers.',
   openGraph: {
-    title: 'Left2Serve - Rescue Surplus Food Instantly',
-    description: 'Hyperlocal surplus food rescue platform connecting food donors with NGOs and shelters.',
+    title: 'Left2Serve — Hyperlocal Surplus Food Redistribution',
+    description:
+      'Verified surplus food logistics connecting restaurants, hotels, and caterers with NGOs, shelters, and volunteer drivers.',
     type: 'website',
   },
 };
@@ -23,8 +35,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
-      <body className={`${inter.className} min-h-screen flex flex-col bg-slate-50 text-slate-900 antialiased`}>
+    <html lang="en" className={`${jakarta.variable} ${mono.variable}`}>
+      <body
+        className={`${jakarta.className} min-h-screen flex flex-col bg-stone-50 text-slate-900 antialiased`}
+      >
         <AuthProvider>
           <Navbar />
           <main className="flex-1">{children}</main>

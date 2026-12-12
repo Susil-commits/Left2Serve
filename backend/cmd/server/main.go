@@ -75,8 +75,15 @@ func main() {
 	// 6. Initialize Sockets
 	sockets.InitSocketServer(cfg)
 
-	// 7. Initialize Services
+	// 7. Initialize Services & Push Dispatcher
 	services.InitEmailService(cfg)
+	defer services.StopEmailService()
+	utils.InitPushDispatcher(cfg, func(userID int, endpoint string) {
+		bgCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = services.GlobalNotificationService.UnsubscribePush(bgCtx, userID, endpoint)
+	})
+	defer utils.StopPushDispatcher()
 	services.InitAuthService(cfg)
 	services.InitReservationService(cfg)
 	services.InitPaymentService(cfg)

@@ -1,7 +1,13 @@
 package controllers
 
 import (
+	"bytes"
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -53,6 +59,7 @@ func (ctl *ListingController) GetAll(c *gin.Context) {
 		Search:   c.Query("search"),
 		Sort:     c.Query("sort"),
 		Dietary:  c.Query("dietary"),
+		Cursor:   c.Query("cursor"),
 		Page:     page,
 		Limit:    limit,
 		Lat:      latPtr,
@@ -66,6 +73,7 @@ func (ctl *ListingController) GetAll(c *gin.Context) {
 		return
 	}
 
+	c.Header("Cache-Control", "public, s-maxage=15, stale-while-revalidate=30")
 	c.JSON(http.StatusOK, result)
 }
 
@@ -201,6 +209,7 @@ func (ctl *ListingController) GetStats(c *gin.Context) {
 		utils.RespondWithError(c, err)
 		return
 	}
+	c.Header("Cache-Control", "public, s-maxage=30, stale-while-revalidate=60")
 	c.JSON(http.StatusOK, stats)
 }
 
@@ -210,6 +219,7 @@ func (ctl *ListingController) GetImpact(c *gin.Context) {
 		utils.RespondWithError(c, err)
 		return
 	}
+	c.Header("Cache-Control", "public, s-maxage=30, stale-while-revalidate=60")
 	c.JSON(http.StatusOK, impact)
 }
 
@@ -221,6 +231,68 @@ func (ctl *ListingController) GetAnalyticsMe(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, analytics)
+}
+
+func (ctl *ListingController) uploadToCloudinary(fileHeader *multipart.FileHeader) (string, error) {
+	f, err := fileHeader.Open()
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	folder := "left2serve"
+	toSign := fmt.Sprintf("folder=%s&timestamp=%s%s", folder, timestamp, ctl.cfg.CloudinaryAPISecret)
+	sum := sha1.Sum([]byte(toSign))
+	sig := hex.EncodeToString(sum[:])
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	_ = writer.WriteField("api_key", ctl.cfg.CloudinaryAPIKey)
+	_ = writer.WriteField("timestamp", timestamp)
+	_ = writer.WriteField("folder", folder)
+	_ = writer.WriteField("signature", sig)
+
+	part, err := writer.CreateFormFile("file", fileHeader.Filename)
+	if err != nil {
+		return "", err
+	}
+	if _, err := io.Copy(part, f); err != nil {
+		return "", err
+	}
+	_ = writer.Close()
+
+	uploadURL := fmt.Sprintf("https://api.cloudinary.com/v1_1/%s/image/upload", ctl.cfg.CloudinaryCloudName)
+	req, err := http.NewRequest(http.MethodPost, uploadURL, &body)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+
+	client := &http.Client{Timeout: 20 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	var result struct {
+		SecureURL string `json:"secure_url"`
+		Error     *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return "", err
+	}
+	if resp.StatusCode >= 400 || result.SecureURL == "" {
+		msg := "cloudinary upload failed"
+		if result.Error != nil && result.Error.Message != "" {
+			msg = result.Error.Message
+		}
+		return "", fmt.Errorf("%s", msg)
+	}
+	return result.SecureURL, nil
 }
 
 func (ctl *ListingController) Upload(c *gin.Context) {
@@ -236,9 +308,16 @@ func (ctl *ListingController) Upload(c *gin.Context) {
 		return
 	}
 
-	urls := make([]string, 0)
+	useCloudinary := ctl.cfg != nil &&
+		ctl.cfg.CloudinaryCloudName != "" &&
+		ctl.cfg.CloudinaryAPIKey != "" &&
+		ctl.cfg.CloudinaryAPISecret != ""
+
+	urls := make([]string, 0, len(files))
 	uploadsDir := filepath.Join("uploads", "left2serve")
-	_ = os.MkdirAll(uploadsDir, 0755)
+	if !useCloudinary {
+		_ = os.MkdirAll(uploadsDir, 0755)
+	}
 
 	scheme := "http"
 	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
@@ -252,6 +331,14 @@ func (ctl *ListingController) Upload(c *gin.Context) {
 			continue
 		}
 
+		if useCloudinary {
+			if secureURL, err := ctl.uploadToCloudinary(file); err == nil {
+				urls = append(urls, secureURL)
+				continue
+			}
+		}
+
+		_ = os.MkdirAll(uploadsDir, 0755)
 		filename := fmt.Sprintf("%d-%d%s", time.Now().UnixNano(), os.Getpid(), ext)
 		dst := filepath.Join(uploadsDir, filename)
 

@@ -3,28 +3,29 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { AlertCircle, ArrowRight, Building2, Truck, Utensils } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 const roleOptions = [
   {
     role: 'donor',
     label: 'Food Donor',
-    icon: '🍲',
-    desc: 'Restaurants, caterers, hotels, event organizers',
+    icon: Utensils,
+    desc: 'Restaurants, hotels, caterers, event venues',
   },
   {
     role: 'ngo',
-    label: 'NGO / Charity',
-    icon: '🏢',
-    desc: 'Shelters, community kitchens, food distribution centers',
+    label: 'NGO / Shelter',
+    icon: Building2,
+    desc: 'Community kitchens and relief centers',
   },
   {
     role: 'volunteer',
     label: 'Volunteer Driver',
-    icon: '🚗',
-    desc: 'Help transport and deliver surplus meals locally',
+    icon: Truck,
+    desc: 'Transport surplus batches locally',
   },
-];
+] as const;
 
 export default function RegisterPage() {
   const [role, setRole] = useState<'donor' | 'ngo' | 'volunteer'>('donor');
@@ -46,7 +47,7 @@ export default function RegisterPage() {
     setSubmitting(true);
 
     if (password.length < 8) {
-      setError('Password must be at least 8 characters long');
+      setError('Password must be at least 8 characters long.');
       setSubmitting(false);
       return;
     }
@@ -76,52 +77,54 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-[85vh] flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-lg bg-white rounded-3xl border border-slate-200 shadow-sm p-8 sm:p-10">
-        <div className="text-center mb-8">
-          <Link href="/" className="inline-flex items-center gap-2 mb-3">
-            <span className="text-3xl">🍲</span>
-            <span className="font-extrabold text-2xl text-slate-900 tracking-tight">
-              Left<span className="text-red-500">2</span>Serve
+      <div className="w-full max-w-lg bg-white rounded-2xl border border-stone-200 p-8 sm:p-10">
+        <div className="mb-8">
+          <div className="inline-flex items-center gap-2 mb-4">
+            <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-rose-600 to-rose-800 text-white font-bold text-xs flex items-center justify-center">
+              L2
             </span>
-          </Link>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            Create Your Account
+            <span className="font-bold text-lg text-slate-900 tracking-tight">
+              Left<span className="text-rose-600">2</span>Serve
+            </span>
+          </div>
+          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+            Create an organization or driver account
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Join the hyperlocal network to rescue and redistribute surplus meals.
+            Select your operational role to join the local redistribution network.
           </p>
         </div>
 
         {error && (
-          <div className="mb-6 p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-semibold flex items-center gap-2">
-            <span>⚠️</span>
+          <div className="mb-5 p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-semibold flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Role Picker */}
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-              Select Your Role *
+              Operational Role
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               {roleOptions.map((opt) => {
                 const isSelected = role === opt.role;
+                const Icon = opt.icon;
                 return (
                   <button
                     type="button"
                     key={opt.role}
-                    onClick={() => setRole(opt.role as typeof role)}
-                    className={`p-3 rounded-2xl border text-left transition-all ${
+                    onClick={() => setRole(opt.role)}
+                    className={`p-3.5 rounded-xl border text-left transition-all ${
                       isSelected
-                        ? 'border-red-500 bg-red-50/50 shadow-xs ring-2 ring-red-500/20'
-                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                        ? 'border-rose-600 bg-rose-50/60 ring-2 ring-rose-600/15'
+                        : 'border-stone-200 hover:border-stone-300 bg-white'
                     }`}
                   >
-                    <div className="text-xl">{opt.icon}</div>
-                    <div className="mt-1.5 font-bold text-xs text-slate-900">{opt.label}</div>
-                    <div className="text-[10px] text-slate-500 mt-0.5 leading-snug line-clamp-2">{opt.desc}</div>
+                    <Icon className={`w-4 h-4 ${isSelected ? 'text-rose-600' : 'text-slate-500'}`} />
+                    <div className="mt-2 font-bold text-xs text-slate-900">{opt.label}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</div>
                   </button>
                 );
               })}
@@ -130,7 +133,7 @@ export default function RegisterPage() {
 
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-              Full Name *
+              Full Name
             </label>
             <input
               type="text"
@@ -138,21 +141,21 @@ export default function RegisterPage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Priya Sharma"
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+              className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
             />
           </div>
 
           {(role === 'donor' || role === 'ngo') && (
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                Organization / Business Name
+                Organization / Kitchen Name
               </label>
               <input
                 type="text"
                 value={organization}
                 onChange={(e) => setOrganization(e.target.value)}
-                placeholder={role === 'donor' ? 'e.g. Bistro 108 or Grand Palace Hotel' : 'e.g. Hope Shelter Foundation'}
-                className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+                placeholder={role === 'donor' ? 'e.g. Bistro 108' : 'e.g. Hope Shelter Foundation'}
+                className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
               />
             </div>
           )}
@@ -160,15 +163,15 @@ export default function RegisterPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                Email Address *
+                Email Address
               </label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@domain.com"
-                className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+                placeholder="you@domain.org"
+                className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
               />
             </div>
 
@@ -181,14 +184,14 @@ export default function RegisterPage() {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+91 98765 43210"
-                className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+                className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
               />
             </div>
           </div>
 
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-              Password * (Min 8 Characters)
+              Password (min. 8 characters)
             </label>
             <input
               type="password"
@@ -196,8 +199,8 @@ export default function RegisterPage() {
               minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+              placeholder="Create a strong password"
+              className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
             />
           </div>
 
@@ -209,28 +212,28 @@ export default function RegisterPage() {
               type="text"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder="e.g. Koramangala, Bangalore"
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+              placeholder="e.g. Koramangala, Bengaluru"
+              className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-3.5 px-4 rounded-xl bg-red-500 hover:bg-red-600 text-white font-bold text-sm shadow-sm transition-all transform hover:-translate-y-0.5 disabled:opacity-50 mt-2"
+            className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm transition-colors disabled:opacity-50"
           >
-            {submitting ? 'Creating Account...' : 'Complete Registration →'}
+            <span>{submitting ? 'Creating Account...' : 'Complete Registration'}</span>
+            <ArrowRight className="w-4 h-4" />
           </button>
         </form>
 
-        <div className="mt-8 pt-6 border-t border-slate-100 text-center text-xs text-slate-500">
+        <div className="mt-7 pt-5 border-t border-stone-100 text-center text-xs text-slate-500">
           <span>Already registered? </span>
-          <Link href="/login" className="font-bold text-red-600 hover:text-red-700">
-            Sign In here
+          <Link href="/login" className="font-semibold text-rose-600 hover:text-rose-700">
+            Sign in here
           </Link>
         </div>
       </div>
     </div>
   );
 }
-

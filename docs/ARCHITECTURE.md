@@ -111,23 +111,23 @@ flowchart LR
     User([🌐 Incoming Traffic :80]) --> Nginx{{"NGINX Ingress Gateway"}}
 
     subgraph NextSSR["⚡ Modern Frontend (Next.js App Router - :3001)"]
-        Landing["/ (Home & Live Impact)"]
-        FoodFeed["/listings (Search, Sort, Geo & Dietary Filters)"]
+        Landing["/ (Editorial Hero & Live Telemetry)"]
+        FoodFeed["/listings (Search, Sort, Geo, Dietary & Keyset Cursor Feed)"]
         FoodDetail["/listings/[id] (Dynamic OG SEO + Direct Reserve)"]
-        DonorPortal["/donor/create (AI Enhance + Photo Upload + Vision Scan)"]
+        ReservationsPage["/reservations (NGO/Volunteer QR Passes & Donor Dispatch)"]
+        DonorPortal["/donor/create (Cloudinary Upload + AI Vision + Safety Attestation)"]
         ImpactPage["/impact (Live Carbon & Water Footprint)"]
         AuthPages["/login & /register (JWT + 2FA + Role Onboarding)"]
     end
 
     subgraph ViteLegacy["📦 Legacy Frontend (Vite + React SPA - :3000)"]
-        MapDash["/dashboard/map (Leaflet Clustering)"]
-        ChatRealtime["/chat/:reservationId (Socket.IO)"]
-        QRScanner["/verify-pickup (HTML5 QR Scanner)"]
-        AdminConsole["/admin/* (Role Management & Audit)"]
-        ForumBoard["/community/forum"]
+        MapDash["/browse (Leaflet Clustering & Map)"]
+        ChatRealtime["/food/:id & /dashboard (Socket.IO Chat & QR Scanner)"]
+        AdminConsole["/admin/dashboard (Role Management & Audit)"]
+        ForumBoard["/forum (Community Discussions)"]
     end
 
-    Nginx -->|"^/(_next|listings|impact|donor|login|register) and ="| NextSSR
+    Nginx -->|"^/(_next|listings|impact|donor|reservations|login|register) and ="| NextSSR
     Nginx -->|"^/(api|socket.io|metrics|uploads|trpc)"| BackendAPI["🚀 Left2Serve Go API (:5000)"]
     Nginx -->|"All remaining interactive routes"| ViteLegacy
 ```

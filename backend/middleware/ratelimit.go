@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -76,7 +77,14 @@ func (rl *RateLimiter) Middleware(message string) gin.HandlerFunc {
 				if count == 1 {
 					_ = rdb.Expire(ctx, redisKey, rl.window).Err()
 				}
+				remaining := rl.max - int(count)
+				if remaining < 0 {
+					remaining = 0
+				}
+				c.Header("X-RateLimit-Limit", strconv.Itoa(rl.max))
+				c.Header("X-RateLimit-Remaining", strconv.Itoa(remaining))
 				if count > int64(rl.max) {
+					c.Header("Retry-After", strconv.Itoa(int(rl.window.Seconds())))
 					c.JSON(http.StatusTooManyRequests, gin.H{"error": message})
 					c.Abort()
 					return
@@ -87,10 +95,21 @@ func (rl *RateLimiter) Middleware(message string) gin.HandlerFunc {
 			// Fallback to in-memory on Redis error/timeout
 		}
 
-		// 2. In-memory token bucket fallback
+		// 2. In-memory token bucket fallback (bounded map to prevent OOM under IP spoofing)
 		rl.mu.Lock()
 		b, exists := rl.buckets[ip]
 		if !exists {
+			if len(rl.buckets) >= 50000 {
+				// Evict a batch of stale/arbitrary keys to cap memory
+				evicted := 0
+				for k := range rl.buckets {
+					delete(rl.buckets, k)
+					evicted++
+					if evicted >= 1000 {
+						break
+					}
+				}
+			}
 			b = &rateBucket{
 				tokens:     rl.max,
 				lastRefill: time.Now(),
@@ -109,13 +128,17 @@ func (rl *RateLimiter) Middleware(message string) gin.HandlerFunc {
 			b.lastRefill = now
 		}
 
+		c.Header("X-RateLimit-Limit", strconv.Itoa(rl.max))
 		if b.tokens <= 0 {
+			c.Header("X-RateLimit-Remaining", "0")
+			c.Header("Retry-After", strconv.Itoa(int(rl.window.Seconds())))
 			c.JSON(http.StatusTooManyRequests, gin.H{"error": message})
 			c.Abort()
 			return
 		}
 
 		b.tokens--
+		c.Header("X-RateLimit-Remaining", strconv.Itoa(b.tokens))
 		c.Next()
 	}
 }

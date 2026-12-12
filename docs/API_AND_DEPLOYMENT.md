@@ -50,12 +50,22 @@ When running the full stack via `docker compose up --build`, NGINX exposes a uni
 | Path Pattern | Upstream | Service |
 | :--- | :--- | :--- |
 | `^/(api\|socket\.io\|metrics\|uploads\|trpc)` | `backend:5000` | Go API & Socket.IO v4 (WebSocket upgrade enabled) |
-| `^/(_next\|listings\|impact\|donor\|login\|register)` & `=` `/` | `frontend-next:3000` | Next.js App Router SSR/ISR |
-| `/` (fallback) | `frontend:80` | Legacy Vite React SPA (Maps, Chat, QR Scanner, Admin, Forum) |
+| `^/(_next\|listings\|impact\|donor\|reservations\|login\|register)` & `=` `/` | `frontend-next:3000` | Next.js App Router SSR/ISR |
+| `/` (fallback) | `frontend:80` | Legacy Vite React SPA (Map `/browse`, `/dashboard`, `/food/:id`, `/forum`, `/admin/dashboard`) |
 
 ---
 
-## 4. Load & Stress Testing
+## 4. 1M+ User Scale Architecture Safeguards
+
+- **Zero-DB-Hit Auth Validation**: `VerifyToken` caches `(token_version, is_active)` for 60s and invalidates immediately on password change, reset, or admin suspension.
+- **Denormalized Inventory + Covering Indexes**: `food_listings.remaining_quantity` is maintained atomically inside row-locked reservation transactions (`FOR UPDATE`), eliminating correlated subqueries on `GET /api/listings`.
+- **Keyset Cursor Pagination**: `GET /api/listings?cursor=<unix_ms>_<id>` avoids `O(N)` `OFFSET` scans during deep scrolling.
+- **Bounded Worker Pools**: Watchlist matching (Redis Streams), SMTP/SendGrid emails (3-worker pool), and RFC 8291/8292 Web Push notifications (3-worker pool with `404`/`410` auto-pruning) prevent goroutine explosions under traffic spikes.
+- **CDN Image Offloading**: Signed Cloudinary uploads (`CLOUDINARY_*`) keep media off ephemeral container filesystems across multi-pod deployments.
+
+---
+
+## 5. Load & Stress Testing
 
 ### Artillery (`backend/load-test.yml`)
 Ramps from 20 VUs to 1,000 VUs across public feed, geospatial distance search, and `/metrics` scraping:

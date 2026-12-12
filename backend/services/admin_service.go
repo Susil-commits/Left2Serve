@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"left2serve/backend/database"
+	"left2serve/backend/middleware"
 	"left2serve/backend/models"
 	"left2serve/backend/utils"
 )
@@ -20,22 +21,44 @@ type AdminService struct{}
 var GlobalAdminService = &AdminService{}
 
 func (s *AdminService) GetStats(ctx context.Context) (*models.AdminStats, error) {
+	const cacheKey = "admin:stats:v1"
+	if cached, ok := utils.CacheGet(cacheKey); ok {
+		var cachedStats models.AdminStats
+		if err := json.Unmarshal([]byte(cached), &cachedStats); err == nil {
+			return &cachedStats, nil
+		}
+	}
+
 	var stats models.AdminStats
+	readDB := database.GetReadDB()
 
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&stats.TotalUsers)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE role = 'ngo'").Scan(&stats.TotalNgos)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE role = 'donor'").Scan(&stats.TotalDonors)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE role = 'volunteer'").Scan(&stats.TotalVolunteers)
+	// Single-pass conditional aggregation per table (3 queries instead of 11 sequential COUNT(*) queries)
+	_ = readDB.QueryRowContext(ctx, `
+		SELECT
+			COUNT(*),
+			COUNT(*) FILTER (WHERE role = 'ngo'),
+			COUNT(*) FILTER (WHERE role = 'donor'),
+			COUNT(*) FILTER (WHERE role = 'volunteer')
+		FROM users`).Scan(&stats.TotalUsers, &stats.TotalNgos, &stats.TotalDonors, &stats.TotalVolunteers)
 
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM food_listings").Scan(&stats.TotalListings)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM food_listings WHERE status = 'available'").Scan(&stats.ActiveListings)
+	_ = readDB.QueryRowContext(ctx, `
+		SELECT
+			COUNT(*),
+			COUNT(*) FILTER (WHERE status = 'available')
+		FROM food_listings`).Scan(&stats.TotalListings, &stats.ActiveListings)
 
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM reservations").Scan(&stats.TotalReservations)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM reservations WHERE status = 'pending'").Scan(&stats.PendingReservations)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM reservations WHERE status = 'approved'").Scan(&stats.ApprovedReservations)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM reservations WHERE status = 'collected'").Scan(&stats.CollectedReservations)
+	_ = readDB.QueryRowContext(ctx, `
+		SELECT
+			COUNT(*),
+			COUNT(*) FILTER (WHERE status = 'pending'),
+			COUNT(*) FILTER (WHERE status = 'approved'),
+			COUNT(*) FILTER (WHERE status = 'collected'),
+			COALESCE(SUM(quantity) FILTER (WHERE status = 'collected'), 0)
+		FROM reservations`).Scan(&stats.TotalReservations, &stats.PendingReservations, &stats.ApprovedReservations, &stats.CollectedReservations, &stats.MealsSaved)
 
-	_ = database.DB.QueryRowContext(ctx, "SELECT COALESCE(SUM(quantity), 0) FROM reservations WHERE status = 'collected'").Scan(&stats.MealsSaved)
+	if encoded, err := json.Marshal(stats); err == nil {
+		utils.CacheSet(cacheKey, string(encoded), 30*time.Second)
+	}
 
 	return &stats, nil
 }
@@ -308,24 +331,49 @@ func (s *AdminService) DeleteListing(ctx context.Context, id int, ip string) err
 }
 
 func (s *AdminService) UpdateOrder(ctx context.Context, id int, status, ip string) error {
-	var foodListingID, resUserID int
-	err := database.DB.QueryRowContext(ctx, "SELECT food_listing_id, user_id FROM reservations WHERE id = $1", id).Scan(&foodListingID, &resUserID)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return utils.NotFound("Order not found")
-		}
-		return err
-	}
-
-	_, err = database.DB.ExecContext(ctx, "UPDATE reservations SET status = $1 WHERE id = $2", status, id)
-	if err != nil {
-		return err
-	}
-
-	_ = database.RecomputeListingStatus(ctx, foodListingID)
-
+	var foodListingID, resUserID, qty, donorID int
 	var title string
-	_ = database.DB.QueryRowContext(ctx, "SELECT title FROM food_listings WHERE id = $1", foodListingID).Scan(&title)
+
+	err := database.WithTransaction(ctx, func(tx *sql.Tx) error {
+		var currentStatus string
+		err := tx.QueryRowContext(ctx, "SELECT food_listing_id, user_id, quantity, status FROM reservations WHERE id = $1 FOR UPDATE", id).Scan(&foodListingID, &resUserID, &qty, &currentStatus)
+		if err != nil {
+			if err == sql.ErrNoRows {
+				return utils.NotFound("Order not found")
+			}
+			return err
+		}
+
+		if currentStatus == status {
+			return utils.BadRequest(fmt.Sprintf("Order is already %s", status))
+		}
+		if !isValidReservationTransition(currentStatus, status) {
+			return utils.BadRequest(fmt.Sprintf("Cannot transition order from %s to %s", currentStatus, status))
+		}
+
+		err = tx.QueryRowContext(ctx, "SELECT user_id, title FROM food_listings WHERE id = $1 FOR UPDATE", foodListingID).Scan(&donorID, &title)
+		if err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, "UPDATE reservations SET status = $1 WHERE id = $2", status, id); err != nil {
+			return err
+		}
+
+		if err := database.RecomputeListingStatusTx(ctx, tx, foodListingID); err != nil {
+			return err
+		}
+
+		if status == "collected" {
+			return GlobalBadgeService.AddMealsAndCheckBadgesTx(ctx, tx, donorID, qty)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	utils.CacheDel("admin:stats:v1")
 
 	ctxData := map[string]any{"reservationId": id, "listingId": foodListingID}
 	if status == "approved" {
@@ -398,6 +446,8 @@ func (s *AdminService) UpdateUser(ctx context.Context, id int, req *models.Admin
 	if err != nil {
 		return nil, err
 	}
+	middleware.InvalidateUserAuthCache(id)
+	utils.CacheDel("admin:stats:v1")
 
 	utils.Audit(ctx, utils.AuditOptions{
 		ActorRole:  "admin",
@@ -429,6 +479,8 @@ func (s *AdminService) DeleteUser(ctx context.Context, id int, ip string) error 
 	if err != nil {
 		return err
 	}
+	middleware.InvalidateUserAuthCache(id)
+	utils.CacheDel("admin:stats:v1")
 
 	utils.Audit(ctx, utils.AuditOptions{
 		ActorRole:  "admin",
@@ -485,6 +537,7 @@ func (s *AdminService) ResetUserPassword(ctx context.Context, id int, providedPa
 	if err != nil {
 		return "", err
 	}
+	middleware.InvalidateUserAuthCache(id)
 
 	_ = GlobalNotificationService.CreateNotification(
 		ctx,
