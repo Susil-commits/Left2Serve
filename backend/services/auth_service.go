@@ -158,6 +158,21 @@ func (s *AuthService) Login(ctx context.Context, req *models.LoginRequest, ip st
 		}
 
 		if user.TwoFactorSecret == nil || !totp.Validate(req.OTP, *user.TwoFactorSecret) {
+			attempts := user.FailedAttempts + 1
+			if attempts >= 5 {
+				_, _ = database.DB.ExecContext(ctx, "UPDATE users SET failed_attempts = 0, locked_until = NOW() + INTERVAL '15 minutes' WHERE id = $1", user.ID)
+			} else {
+				_, _ = database.DB.ExecContext(ctx, "UPDATE users SET failed_attempts = $1 WHERE id = $2", attempts, user.ID)
+			}
+			utils.Audit(ctx, utils.AuditOptions{
+				ActorID:    &user.ID,
+				ActorRole:  user.Role,
+				Action:     "login_2fa_failed",
+				TargetType: "user",
+				TargetID:   &user.ID,
+				Detail:     fmt.Sprintf("2fa attempt %d", attempts),
+				IP:         ip,
+			})
 			return nil, utils.Unauthorized("Invalid two-factor authentication code")
 		}
 	}

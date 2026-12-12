@@ -79,4 +79,10 @@ func TestSecurityAndRequestIDMiddlewares(t *testing.T) {
 	if w.Header().Get("X-Frame-Options") != "DENY" {
 		t.Error("X-Frame-Options header mismatch")
 	}
+	if w.Header().Get("Permissions-Policy") == "" {
+		t.Error("Permissions-Policy header is missing")
+	}
+	if w.Header().Get("Cross-Origin-Opener-Policy") != "same-origin" {
+		t.Error("Cross-Origin-Opener-Policy header mismatch")
+	}
 }

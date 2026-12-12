@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -185,12 +187,95 @@ Keep it under 3 sentences, professional, and empathetic. Do not include quotes a
 	return &models.DescribeResponse{Description: strings.TrimSpace(text)}, nil
 }
 
+func isPrivateOrReservedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	// Block CGNAT 100.64.0.0/10 and IPv4-mapped metadata ranges
+	if ip4 := ip.To4(); ip4 != nil {
+		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return true
+		}
+		if ip4[0] == 0 || (ip4[0] == 169 && ip4[1] == 254) {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateSafeImageURL rejects non-HTTP(S) schemes and private/internal hosts to prevent SSRF.
+func ValidateSafeImageURL(rawURL string) (*url.URL, error) {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Host == "" {
+		return nil, utils.BadRequest("Invalid image URL")
+	}
+	if parsed.Scheme != "https" && parsed.Scheme != "http" {
+		return nil, utils.BadRequest("Only HTTP/HTTPS image URLs are allowed")
+	}
+
+	host := parsed.Hostname()
+	lowerHost := strings.ToLower(host)
+	if lowerHost == "localhost" || strings.HasSuffix(lowerHost, ".local") || strings.HasSuffix(lowerHost, ".internal") {
+		return nil, utils.BadRequest("Private or local image hosts are not permitted")
+	}
+	if ip := net.ParseIP(host); ip != nil && isPrivateOrReservedIP(ip) {
+		return nil, utils.BadRequest("Private or reserved IP addresses are not permitted")
+	}
+	return parsed, nil
+}
+
+func safePublicHTTPClient() *http.Client {
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
+			if err != nil || len(ips) == 0 {
+				return nil, fmt.Errorf("DNS lookup failed for host")
+			}
+			for _, ip := range ips {
+				if isPrivateOrReservedIP(ip) {
+					return nil, fmt.Errorf("blocked connection to private/reserved IP")
+				}
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+		},
+	}
+
+	return &http.Client{
+		Timeout:   15 * time.Second,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 3 {
+				return fmt.Errorf("too many redirects")
+			}
+			if _, err := ValidateSafeImageURL(req.URL.String()); err != nil {
+				return err
+			}
+			return nil
+		},
+	}
+}
+
 func (s *AIService) AnalyzeFoodImage(ctx context.Context, imageURL string) (*models.AnalyzeImageResponse, error) {
-	// Fetch image from URL
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Get(imageURL)
+	if _, err := ValidateSafeImageURL(imageURL); err != nil {
+		return nil, err
+	}
+
+	client := safePublicHTTPClient()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, imageURL, nil)
 	if err != nil {
-		return nil, utils.BadRequest(fmt.Sprintf("Failed to fetch image: %v", err))
+		return nil, utils.BadRequest("Invalid image URL")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, utils.BadRequest("Failed to fetch image from public URL")
 	}
 	defer resp.Body.Close()
 
@@ -198,16 +283,19 @@ func (s *AIService) AnalyzeFoodImage(ctx context.Context, imageURL string) (*mod
 		return nil, utils.BadRequest(fmt.Sprintf("Image fetch returned HTTP %d", resp.StatusCode))
 	}
 
-	imgData, err := io.ReadAll(resp.Body)
+	const maxImageBytes = 8 << 20 // 8MB limit
+	imgData, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
 	if err != nil || len(imgData) == 0 {
 		return nil, utils.BadRequest("Image data is empty")
 	}
-
-	mimeType := resp.Header.Get("Content-Type")
-	if mimeType == "" {
-		mimeType = "image/jpeg"
+	if len(imgData) > maxImageBytes {
+		return nil, utils.BadRequest("Image exceeds maximum 8MB size limit")
 	}
-	mimeType = strings.Split(mimeType, ";")[0]
+
+	mimeType := http.DetectContentType(imgData)
+	if !strings.HasPrefix(mimeType, "image/") {
+		return nil, utils.BadRequest("URL did not return a valid image payload")
+	}
 
 	base64Img := base64.StdEncoding.EncodeToString(imgData)
 

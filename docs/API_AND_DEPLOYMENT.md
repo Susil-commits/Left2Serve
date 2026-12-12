@@ -50,7 +50,7 @@ When running the full stack via `docker compose up --build`, NGINX exposes a uni
 | Path Pattern | Upstream | Service |
 | :--- | :--- | :--- |
 | `^/(api\|socket\.io\|metrics\|uploads\|trpc)` | `backend:5000` | Go API & Socket.IO v4 (WebSocket upgrade enabled) |
-| `^/(_next\|listings\|impact\|donor\|reservations\|login\|register)` & `=` `/` | `frontend-next:3000` | Next.js App Router SSR/ISR |
+| `^/(_next\|listings\|impact\|donor\|reservations\|watchlists\|settings\|login\|register)` & `=` `/` | `frontend-next:3000` | Next.js App Router SSR/ISR |
 | `/` (fallback) | `frontend:80` | Legacy Vite React SPA (Map `/browse`, `/dashboard`, `/food/:id`, `/forum`, `/admin/dashboard`) |
 
 ---

@@ -295,10 +295,30 @@ func (ctl *ListingController) uploadToCloudinary(fileHeader *multipart.FileHeade
 	return result.SecureURL, nil
 }
 
+func isValidUploadedImage(fileHeader *multipart.FileHeader) bool {
+	if fileHeader.Size <= 0 || fileHeader.Size > 8<<20 {
+		return false
+	}
+	f, err := fileHeader.Open()
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+
+	buf := make([]byte, 512)
+	n, err := f.Read(buf)
+	if err != nil && err != io.EOF {
+		return false
+	}
+	mimeType := http.DetectContentType(buf[:n])
+	return mimeType == "image/jpeg" || mimeType == "image/png" || mimeType == "image/webp"
+}
+
 func (ctl *ListingController) Upload(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 25<<20)
 	form, err := c.MultipartForm()
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to parse form"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to parse form or payload exceeds 25MB"})
 		return
 	}
 
@@ -328,6 +348,9 @@ func (ctl *ListingController) Upload(c *gin.Context) {
 	for _, file := range files {
 		ext := strings.ToLower(filepath.Ext(file.Filename))
 		if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp" {
+			continue
+		}
+		if !isValidUploadedImage(file) {
 			continue
 		}
 

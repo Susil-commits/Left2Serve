@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"log"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -27,7 +28,13 @@ func RespondWithError(c *gin.Context, err error) {
 		c.JSON(appErr.StatusCode, gin.H{"error": appErr.Message})
 		return
 	}
-	c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	reqID, _ := c.Get("reqId")
+	if Logger != nil {
+		Logger.Error("unhandled_error", "req_id", reqID, "error", err.Error())
+	} else {
+		log.Printf("Unhandled internal error (req_id=%v): %v\n", reqID, err)
+	}
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal server error"})
 }
 
 func RespondWithMessage(c *gin.Context, statusCode int, message string) {

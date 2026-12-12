@@ -31,14 +31,32 @@ func (s *SocketServer) newUpgrader() websocket.Upgrader {
 }
 
 type SocketClient struct {
-	ID        string
-	Conn      *websocket.Conn
-	UserID    int
-	UserRole  string
-	Rooms     map[string]bool
-	sendChan  chan string
-	mu        sync.Mutex
-	isClosed  bool
+	ID          string
+	Conn        *websocket.Conn
+	UserID      int
+	UserRole    string
+	Rooms       map[string]bool
+	sendChan    chan string
+	msgWindowAt time.Time
+	msgCount    int
+	mu          sync.Mutex
+	isClosed    bool
+}
+
+func (c *SocketClient) allowMessage() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	if c.msgWindowAt.IsZero() || now.Sub(c.msgWindowAt) >= 10*time.Second {
+		c.msgWindowAt = now
+		c.msgCount = 1
+		return true
+	}
+	if c.msgCount >= 20 {
+		return false
+	}
+	c.msgCount++
+	return true
 }
 
 type SocketServer struct {
@@ -335,7 +353,8 @@ func (s *SocketServer) HandleSocketIO(c *gin.Context) {
 		}
 	}()
 
-	// Read pump
+	// Read pump (bound incoming frame size to 64KB to prevent memory exhaustion)
+	conn.SetReadLimit(64 * 1024)
 	_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 	conn.SetPongHandler(func(string) error {
 		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
@@ -458,6 +477,9 @@ func (s *SocketServer) processPacket(client *SocketClient, packet string) {
 
 		case "send_message":
 			if len(rawEvents) < 2 || client.UserID == 0 {
+				return
+			}
+			if !client.allowMessage() {
 				return
 			}
 

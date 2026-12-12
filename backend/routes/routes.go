@@ -74,6 +74,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	apiLimiter := middleware.NewRateLimiterWithPrefix("api", 300, 15*time.Minute)
 	authLimiter := middleware.NewRateLimiterWithPrefix("auth", 20, 15*time.Minute)
 	aiLimiter := middleware.NewRateLimiterWithPrefix("ai", 10, 1*time.Minute)
+	uploadLimiter := middleware.NewRateLimiterWithPrefix("upload", 30, 15*time.Minute)
 
 	api := r.Group("/api")
 	api.Use(apiLimiter.Middleware("Too many requests, please try again later"))
@@ -87,8 +88,8 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 		auth.GET("/impact", middleware.AuthMiddleware(cfg), controllers.GlobalAuthController.GetImpact)
 		auth.PUT("/profile", middleware.AuthMiddleware(cfg), controllers.GlobalAuthController.UpdateProfile)
 		auth.PUT("/password", middleware.AuthMiddleware(cfg), controllers.GlobalAuthController.UpdatePassword)
-		auth.POST("/forgot-password", controllers.GlobalAuthController.ForgotPassword)
-		auth.POST("/reset-password", controllers.GlobalAuthController.ResetPassword)
+		auth.POST("/forgot-password", authLimiter.Middleware("Too many reset requests, please try again later"), controllers.GlobalAuthController.ForgotPassword)
+		auth.POST("/reset-password", authLimiter.Middleware("Too many reset attempts, please try again later"), controllers.GlobalAuthController.ResetPassword)
 		auth.GET("/2fa/setup", middleware.AuthMiddleware(cfg), controllers.GlobalAuthController.Setup2FA)
 		auth.POST("/2fa/verify", middleware.AuthMiddleware(cfg), controllers.GlobalAuthController.Verify2FA)
 		auth.POST("/2fa/disable", middleware.AuthMiddleware(cfg), controllers.GlobalAuthController.Disable2FA)
@@ -97,8 +98,8 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	// --- Listings Routes ---
 	listings := api.Group("/listings")
 	{
-		listings.POST("/upload", middleware.AuthMiddleware(cfg), controllers.GlobalListingController.Upload)
-		listings.POST("/analyze-image", middleware.AuthMiddleware(cfg), middleware.RequireRole("donor"), controllers.GlobalListingController.AnalyzeImage)
+		listings.POST("/upload", uploadLimiter.Middleware("Too many file uploads, please try again later"), middleware.AuthMiddleware(cfg), controllers.GlobalListingController.Upload)
+		listings.POST("/analyze-image", aiLimiter.Middleware("Too many AI requests, please slow down"), middleware.AuthMiddleware(cfg), middleware.RequireRole("donor"), controllers.GlobalListingController.AnalyzeImage)
 		listings.GET("", utils.CacheMiddleware(60), controllers.GlobalListingController.GetAll)
 		listings.GET("/analytics/me", middleware.AuthMiddleware(cfg), middleware.RequireRole("donor"), controllers.GlobalListingController.GetAnalyticsMe)
 		listings.GET("/mine", middleware.AuthMiddleware(cfg), controllers.GlobalListingController.GetMine)

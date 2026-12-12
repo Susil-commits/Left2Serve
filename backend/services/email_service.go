@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"log"
 	"net/http"
 	"net/smtp"
@@ -200,62 +201,73 @@ func (s *EmailService) sendWithSendGrid(to, subject, htmlBody, textBody string) 
 }
 
 func (s *EmailService) SendWelcomeEmail(to, name string) {
-	subject := "Welcome to Left2Serve! 🍲"
-	html := fmt.Sprintf(`
+	subject := "Welcome to Left2Serve!"
+	safeName := html.EscapeString(name)
+	htmlBody := fmt.Sprintf(`
 		<div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
 			<h2 style="color: #16a34a;">Welcome to Left2Serve, %s!</h2>
 			<p>Thank you for joining our mission to rescue surplus food and serve our communities.</p>
 			<p>You can now browse listings, share surplus food, and track your positive impact.</p>
 			<hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;">
 			<p style="color: #64748b; font-size: 12px;">Left2Serve — No Good Food Left Behind.</p>
-		</div>`, name)
-	s.SendEmail(to, subject, html, "")
+		</div>`, safeName)
+	s.SendEmail(to, subject, htmlBody, "")
 }
 
 func (s *EmailService) SendPasswordResetEmail(to, name, resetLink string) {
-	subject := "Reset your Left2Serve Password 🔒"
-	html := fmt.Sprintf(`
+	subject := "Reset your Left2Serve Password"
+	safeName := html.EscapeString(name)
+	safeLink := html.EscapeString(resetLink)
+	htmlBody := fmt.Sprintf(`
 		<div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
 			<h2>Password Reset Request</h2>
 			<p>Hello %s,</p>
 			<p>We received a request to reset your password. Click the link below to set a new password:</p>
 			<p><a href="%s" style="display: inline-block; padding: 10px 20px; background-color: #16a34a; color: white; text-decoration: none; border-radius: 5px;">Reset Password</a></p>
 			<p style="color: #64748b; font-size: 12px;">This link will expire in 1 hour. If you didn't request this, you can safely ignore this email.</p>
-		</div>`, name, resetLink)
-	s.SendEmail(to, subject, html, "")
+		</div>`, safeName, safeLink)
+	s.SendEmail(to, subject, htmlBody, "")
 }
 
 func (s *EmailService) SendReservationApprovedEmail(to, name, foodTitle, pickupAddress string) {
-	subject := fmt.Sprintf("Reservation Approved: %s ✅", foodTitle)
-	html := fmt.Sprintf(`
+	subject := fmt.Sprintf("Reservation Approved: %s", foodTitle)
+	safeName := html.EscapeString(name)
+	safeTitle := html.EscapeString(foodTitle)
+	safeAddress := html.EscapeString(pickupAddress)
+	htmlBody := fmt.Sprintf(`
 		<div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
 			<h2 style="color: #16a34a;">Reservation Approved!</h2>
 			<p>Hello %s,</p>
 			<p>Your reservation for <strong>"%s"</strong> has been approved by the donor.</p>
 			<p><strong>Pickup Address:</strong> %s</p>
 			<p>Please present your pickup QR code when collecting your order.</p>
-		</div>`, name, foodTitle, pickupAddress)
-	s.SendEmail(to, subject, html, "")
+		</div>`, safeName, safeTitle, safeAddress)
+	s.SendEmail(to, subject, htmlBody, "")
 }
 
 func (s *EmailService) SendOrderUpdateEmail(to, name, foodTitle, status string) {
 	subject := fmt.Sprintf("Order Update: %s (%s)", foodTitle, status)
-	html := fmt.Sprintf(`
+	safeName := html.EscapeString(name)
+	safeTitle := html.EscapeString(foodTitle)
+	safeStatus := html.EscapeString(status)
+	htmlBody := fmt.Sprintf(`
 		<div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
 			<h2>Order Update</h2>
 			<p>Hello %s,</p>
 			<p>Your order for <strong>"%s"</strong> has been updated to: <span style="text-transform: capitalize; font-weight: bold;">%s</span>.</p>
-		</div>`, name, foodTitle, status)
-	s.SendEmail(to, subject, html, "")
+		</div>`, safeName, safeTitle, safeStatus)
+	s.SendEmail(to, subject, htmlBody, "")
 }
 
 func (s *EmailService) SendOrderCancelledEmail(to, name, foodTitle string) {
-	subject := fmt.Sprintf("Order Cancelled: %s ❌", foodTitle)
-	html := fmt.Sprintf(`
+	subject := fmt.Sprintf("Order Cancelled: %s", foodTitle)
+	safeName := html.EscapeString(name)
+	safeTitle := html.EscapeString(foodTitle)
+	htmlBody := fmt.Sprintf(`
 		<div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
 			<h2 style="color: #dc2626;">Order Cancelled</h2>
 			<p>Hello %s,</p>
 			<p>The reservation for <strong>"%s"</strong> has been cancelled.</p>
-		</div>`, name, foodTitle)
-	s.SendEmail(to, subject, html, "")
+		</div>`, safeName, safeTitle)
+	s.SendEmail(to, subject, htmlBody, "")
 }

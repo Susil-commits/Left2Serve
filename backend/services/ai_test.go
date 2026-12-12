@@ -85,6 +85,35 @@ func TestPIIMaskingPatterns(t *testing.T) {
 	}
 }
 
+func TestValidateSafeImageURL(t *testing.T) {
+	blocked := []string{
+		"http://169.254.169.254/latest/meta-data/",
+		"http://127.0.0.1:5000/uploads/a.png",
+		"http://localhost:6379/",
+		"http://10.0.0.5/internal.png",
+		"http://192.168.1.10/router.jpg",
+		"file:///etc/passwd",
+		"ftp://example.com/food.jpg",
+		"http://redis.internal/secret",
+	}
+
+	for _, u := range blocked {
+		if _, err := ValidateSafeImageURL(u); err == nil {
+			t.Errorf("Expected SSRF URL %q to be blocked, but it was allowed", u)
+		}
+	}
+
+	allowed := []string{
+		"https://res.cloudinary.com/demo/image/upload/sample.jpg",
+		"https://images.unsplash.com/photo-123",
+	}
+	for _, u := range allowed {
+		if _, err := ValidateSafeImageURL(u); err != nil {
+			t.Errorf("Expected public URL %q to be allowed, got error: %v", u, err)
+		}
+	}
+}
+
 func contains(s, substr string) bool {
 	return len(s) >= len(substr) && (s == substr || len(substr) == 0 || (len(s) > 0 && searchSubstr(s, substr)))
 }

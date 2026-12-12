@@ -114,7 +114,9 @@ flowchart LR
         Landing["/ (Editorial Hero & Live Telemetry)"]
         FoodFeed["/listings (Search, Sort, Geo, Dietary & Keyset Cursor Feed)"]
         FoodDetail["/listings/[id] (Dynamic OG SEO + Direct Reserve)"]
-        ReservationsPage["/reservations (NGO/Volunteer QR Passes & Donor Dispatch)"]
+        ReservationsPage["/reservations (NGO/Volunteer QR Passes & Donor Dispatch + QR Verification)"]
+        WatchlistsPage["/watchlists (NGO/Volunteer Proximity Keyword Watchlists)"]
+        SettingsPage["/settings (Profile, Password Rotation & TOTP 2FA)"]
         DonorPortal["/donor/create (Cloudinary Upload + AI Vision + Safety Attestation)"]
         ImpactPage["/impact (Live Carbon & Water Footprint)"]
         AuthPages["/login & /register (JWT + 2FA + Role Onboarding)"]
@@ -127,7 +129,7 @@ flowchart LR
         ForumBoard["/forum (Community Discussions)"]
     end
 
-    Nginx -->|"^/(_next|listings|impact|donor|reservations|login|register) and ="| NextSSR
+    Nginx -->|"^/(_next|listings|impact|donor|reservations|watchlists|settings|login|register) and ="| NextSSR
     Nginx -->|"^/(api|socket.io|metrics|uploads|trpc)"| BackendAPI["🚀 Left2Serve Go API (:5000)"]
     Nginx -->|"All remaining interactive routes"| ViteLegacy
 ```
@@ -392,3 +394,15 @@ erDiagram
         datetime created_at
     }
 ```
+
+---
+
+## 5. Defense-in-Depth Security Controls
+
+- **SSRF & Payload Hardening (`backend/services/ai_service.go`)**: `ValidateSafeImageURL` enforces `http`/`https` schemes and uses `safePublicHTTPClient` with custom DNS-resolution validation (`isPrivateOrReservedIP`) rejecting loopback, RFC 1918 private networks, link-local metadata endpoints (`169.254.169.254`), and CGNAT ranges on both initial requests and HTTP redirects, paired with an 8 MB `io.LimitReader` cap and `http.DetectContentType` `image/*` verification.
+- **Upload Magic-Byte Validation (`backend/controllers/listing_controller.go`)**: `Upload` enforces a 25 MB request cap (`http.MaxBytesReader`) and verifies file headers via `isValidUploadedImage` (8 MB max, `image/jpeg`, `image/png`, `image/webp`).
+- **2FA Brute-Force Lockout (`backend/services/auth_service.go`)**: Failed TOTP codes in `Login` increment `failed_attempts`, emit `login_2fa_failed` audit events, and trigger a 15-minute account lockout after 5 failures.
+- **Endpoint Rate Limiting (`backend/routes/routes.go`)**: Dedicated limiters cover `POST /api/auth/forgot-password` and `POST /api/auth/reset-password` (`authLimiter`), `POST /api/listings/analyze-image` (`aiLimiter`), and `POST /api/listings/upload` (`uploadLimiter`).
+- **Generic Internal Error Masking (`backend/utils/errors.go`)**: `RespondWithError` logs non-`AppError` failures server-side with `req_id` and returns `"Internal server error"` to clients.
+- **Email HTML Escaping (`backend/services/email_service.go`)**: Transactional templates escape interpolated fields with `html.EscapeString`.
+- **Browser & WebSocket Protections (`backend/middleware/ratelimit.go`, `backend/sockets/socket.go`)**: Sets `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`, and conditional `Strict-Transport-Security`; Socket.IO enforces a 64 KB frame limit and a per-client sliding-window throttle (20 messages / 10s).

@@ -93,3 +93,20 @@ func TestSocketServerRegistrationAndRooms(t *testing.T) {
 	srv.mu.RUnlock()
 }
 
+func TestSocketClientMessageRateLimit(t *testing.T) {
+	client := &SocketClient{
+		ID:       "flood-client",
+		Rooms:    make(map[string]bool),
+		sendChan: make(chan string, 10),
+	}
+
+	for i := 0; i < 20; i++ {
+		if !client.allowMessage() {
+			t.Fatalf("Expected message %d within window to be allowed", i+1)
+		}
+	}
+	if client.allowMessage() {
+		t.Errorf("Expected 21st message within 10s window to be throttled")
+	}
+}
+

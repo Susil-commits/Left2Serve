@@ -53,6 +53,11 @@ export function Navbar() {
                 {user.role === 'donor' ? 'Donor Dispatch' : 'My Pickups'}
               </Link>
             )}
+            {(user?.role === 'ngo' || user?.role === 'volunteer') && (
+              <Link href="/watchlists" className={navLinkClass('/watchlists')}>
+                Watchlists
+              </Link>
+            )}
             <a
               href={`${spaUrl}/browse`}
               className="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-stone-100 transition-colors"
@@ -115,6 +120,15 @@ export function Navbar() {
                     <span>{user.role === 'donor' ? 'Donor Dispatch' : 'Pickups & QR Passes'}</span>
                   </Link>
 
+                  <Link
+                    href="/settings"
+                    className="flex items-center gap-2 px-3.5 py-2 text-slate-700 hover:bg-stone-50 font-medium"
+                    onClick={() => setDropdownOpen(false)}
+                  >
+                    <Settings className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Account &amp; 2FA Settings</span>
+                  </Link>
+
                   <a
                     href={`${spaUrl}/dashboard`}
                     className="flex items-center gap-2 px-3.5 py-2 text-slate-700 hover:bg-stone-50 font-medium"
@@ -122,15 +136,6 @@ export function Navbar() {
                   >
                     <LayoutDashboard className="w-3.5 h-3.5 text-slate-400" />
                     <span>Full Console (SPA)</span>
-                  </a>
-
-                  <a
-                    href={`${spaUrl}/profile`}
-                    className="flex items-center gap-2 px-3.5 py-2 text-slate-700 hover:bg-stone-50 font-medium"
-                    onClick={() => setDropdownOpen(false)}
-                  >
-                    <Settings className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Account & 2FA Settings</span>
                   </a>
 
                   <div className="border-t border-stone-100 my-1" />
@@ -193,9 +198,19 @@ export function Navbar() {
             Impact Telemetry
           </Link>
           {user && (
-            <Link href="/reservations" onClick={() => setMobileOpen(false)} className="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-stone-100">
-              {user.role === 'donor' ? 'Donor Dispatch' : 'My Pickups'}
-            </Link>
+            <>
+              <Link href="/reservations" onClick={() => setMobileOpen(false)} className="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-stone-100">
+                {user.role === 'donor' ? 'Donor Dispatch' : 'My Pickups'}
+              </Link>
+              {(user.role === 'ngo' || user.role === 'volunteer') && (
+                <Link href="/watchlists" onClick={() => setMobileOpen(false)} className="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-stone-100">
+                  Watchlists
+                </Link>
+              )}
+              <Link href="/settings" onClick={() => setMobileOpen(false)} className="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-stone-100">
+                Account & 2FA Settings
+              </Link>
+            </>
           )}
           <a href={`${spaUrl}/browse`} className="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-stone-100">
             Map View
