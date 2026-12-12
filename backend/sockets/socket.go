@@ -20,12 +20,14 @@ import (
 	"left2serve/backend/utils"
 )
 
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool {
-		return true // CORS is verified or allowed
-	},
-	ReadBufferSize:  1024,
-	WriteBufferSize: 1024,
+func (s *SocketServer) newUpgrader() websocket.Upgrader {
+	return websocket.Upgrader{
+		CheckOrigin: func(r *http.Request) bool {
+			return middleware.IsOriginAllowed(r.Header.Get("Origin"), s.cfg)
+		},
+		ReadBufferSize:  1024,
+		WriteBufferSize: 1024,
+	}
 }
 
 type SocketClient struct {
@@ -284,6 +286,7 @@ func (s *SocketServer) HandleSocketIO(c *gin.Context) {
 	}
 
 	// If WebSocket
+	upgrader := s.newUpgrader()
 	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		log.Printf("WebSocket upgrade failed: %v\n", err)

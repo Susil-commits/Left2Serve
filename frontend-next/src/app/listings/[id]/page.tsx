@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { fetchListingById } from '@/lib/api';
+import { ClaimFoodButton } from '@/components/ClaimFoodButton';
 
 interface PageProps {
   params: Promise<{
@@ -41,7 +42,6 @@ export default async function ListingDetailPage(props: PageProps) {
   }
 
   const expiry = new Date(listing.expiry_date);
-  const spaUrl = process.env.NEXT_PUBLIC_SPA_URL || 'http://localhost:3000';
   const hasImages = listing.image_urls && listing.image_urls.length > 0;
 
   return (
@@ -160,14 +160,9 @@ export default async function ListingDetailPage(props: PageProps) {
 
           {/* Action Button */}
           <div className="mt-8 pt-6 border-t border-slate-100">
-            <a
-              href={`${spaUrl}/listings/${listing.id}`}
-              className="w-full inline-flex justify-center items-center py-3.5 px-6 rounded-2xl bg-red-500 hover:bg-red-600 text-white font-bold text-base shadow-md transition-all transform hover:-translate-y-0.5 text-center"
-            >
-              Claim Food in Interactive Console →
-            </a>
+            <ClaimFoodButton listing={listing} />
             <p className="mt-2 text-center text-[11px] text-slate-400">
-              Opens the verification and real-time pickup coordination portal.
+              Reserve directly or open the real-time pickup coordination portal.
             </p>
           </div>
         </div>

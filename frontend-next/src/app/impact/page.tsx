@@ -12,28 +12,28 @@ export default async function ImpactPage() {
   const metrics = [
     {
       title: 'Meals Rescued & Served',
-      value: stats.total_meals_saved.toLocaleString(),
+      value: stats.mealsSaved.toLocaleString(),
       description: 'Nutritious meals redirected from landfills to community kitchens and shelters.',
       emoji: '🍲',
       color: 'bg-red-50 text-red-600 border-red-100',
     },
     {
       title: 'CO₂ Emissions Prevented',
-      value: `${(stats.co2_reduced_kg / 1000).toFixed(1)} MT`,
+      value: `${(stats.co2Kg / 1000).toFixed(2)} MT`,
       description: 'Metric tonnes of greenhouse gas equivalents prevented through surplus diversion.',
       emoji: '🌱',
       color: 'bg-emerald-50 text-emerald-600 border-emerald-100',
     },
     {
       title: 'Active Food Donors',
-      value: stats.active_donors.toLocaleString(),
+      value: stats.totalDonors.toLocaleString(),
       description: 'Restaurants, hotels, caterers, and venues donating quality surplus food.',
       emoji: '🏢',
       color: 'bg-blue-50 text-blue-600 border-blue-100',
     },
     {
       title: 'Total Donation Batches',
-      value: stats.total_listings.toLocaleString(),
+      value: stats.totalListings.toLocaleString(),
       description: 'Hyperlocal surplus listings created and dispatched on the platform.',
       emoji: '📦',
       color: 'bg-amber-50 text-amber-600 border-amber-100',
@@ -53,6 +53,11 @@ export default async function ImpactPage() {
         <p className="mt-4 text-base sm:text-lg text-slate-600 leading-relaxed font-medium">
           Every meal rescued is a direct reduction in landfill methane and an immediate resource for vulnerable families. Here is our live footprint.
         </p>
+        {stats.offline && (
+          <p className="mt-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 inline-block px-3 py-1 rounded-full">
+            Live backend telemetry is currently offline — showing baseline values.
+          </p>
+        )}
       </div>
 
       {/* Metrics Grid */}
@@ -86,7 +91,7 @@ export default async function ImpactPage() {
             Prepared surplus food from restaurants, weddings, and hotels has a strict safety and temperature window (typically 2 to 4 hours).
           </p>
           <p className="mt-3 text-sm text-slate-600 leading-relaxed">
-            Left2Serve is engineered for sub-minute matchmaking. Proximity watchlists, automated WhatsApp/SMS alerts, and real-time Socket.IO chat allow volunteer drivers and local shelter staff to pick up hot meals while quality and nutrition are at their peak.
+            Left2Serve is engineered for sub-minute matchmaking. Proximity watchlists, automated alerts, and real-time Socket.IO chat allow volunteer drivers and local shelter staff to pick up hot meals while quality and nutrition are at their peak.
           </p>
 
           <div className="mt-6 flex gap-4">
@@ -96,36 +101,36 @@ export default async function ImpactPage() {
             >
               Browse Active Drops
             </Link>
-            <a
-              href="http://localhost:3000/donor/create"
+            <Link
+              href="/donor/create"
               className="px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-sm font-bold transition-colors"
             >
-              Register as a Donor
-            </a>
+              Donate Surplus
+            </Link>
           </div>
         </div>
 
         <div className="bg-slate-50 rounded-2xl p-6 border border-slate-200 space-y-4">
           <h3 className="font-bold text-base text-slate-900">Environmental Savings Equivalent</h3>
           <div className="flex items-center gap-4 p-3 bg-white rounded-xl border border-slate-100 shadow-xs">
-            <span className="text-2xl">🚗</span>
+            <span className="text-2xl">🌳</span>
             <div>
-              <div className="text-xs font-bold text-slate-800">Vehicle Miles Avoided</div>
-              <div className="text-xs text-slate-500">Equivalent to removing ~75,000 km of driving emissions</div>
+              <div className="text-xs font-bold text-slate-800">Trees Planted Equivalent</div>
+              <div className="text-xs text-slate-500">Equivalent to {stats.trees.toLocaleString()} mature trees absorbing carbon annually</div>
             </div>
           </div>
           <div className="flex items-center gap-4 p-3 bg-white rounded-xl border border-slate-100 shadow-xs">
             <span className="text-2xl">💧</span>
             <div>
               <div className="text-xs font-bold text-slate-800">Freshwater Conserved</div>
-              <div className="text-xs text-slate-500">Over 1.8M liters of agricultural water footprint saved</div>
+              <div className="text-xs text-slate-500">{stats.waterLiters.toLocaleString()} liters of agricultural water footprint saved</div>
             </div>
           </div>
           <div className="flex items-center gap-4 p-3 bg-white rounded-xl border border-slate-100 shadow-xs">
-            <span className="text-2xl">⚡</span>
+            <span className="text-2xl">🤝</span>
             <div>
-              <div className="text-xs font-bold text-slate-800">Embodied Energy Recovered</div>
-              <div className="text-xs text-slate-500">Recovers commercial refrigeration and cooking therms</div>
+              <div className="text-xs font-bold text-slate-800">Verified Community Receivers</div>
+              <div className="text-xs text-slate-500">{stats.totalReceivers.toLocaleString()} NGOs & volunteer drivers active</div>
             </div>
           </div>
         </div>
@@ -133,4 +138,3 @@ export default async function ImpactPage() {
     </div>
   );
 }
-

@@ -147,9 +147,19 @@ func CacheMiddleware(durationSecs int) gin.HandlerFunc {
 
 func InvalidateCachePrefix(prefix string) {
 	if redisClient != nil {
-		keys, err := redisClient.Keys(ctx, prefix+"*").Result()
-		if err == nil && len(keys) > 0 {
-			_ = redisClient.Del(ctx, keys...).Err()
+		var cursor uint64
+		for {
+			keys, nextCursor, err := redisClient.Scan(ctx, cursor, prefix+"*", 100).Result()
+			if err != nil {
+				break
+			}
+			if len(keys) > 0 {
+				_ = redisClient.Del(ctx, keys...).Err()
+			}
+			cursor = nextCursor
+			if cursor == 0 {
+				break
+			}
 		}
 	}
 	memCache.Range(func(key, value any) bool {

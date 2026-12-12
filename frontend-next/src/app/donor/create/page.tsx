@@ -45,9 +45,13 @@ export default function CreateListingPage() {
   const { user, token } = useAuth();
   const router = useRouter();
   const [aiGenerating, setAiGenerating] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [analyzingImage, setAnalyzingImage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
   const toggleDietary = (item: string) => {
     setDietary((prev) =>
@@ -69,15 +73,14 @@ export default function CreateListingPage() {
     setErrorMsg('');
     setAiGenerating(true);
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+    const authToken = token || (typeof window !== 'undefined' ? localStorage.getItem('token') : null);
 
     try {
       const res = await fetch(`${apiBase}/api/ai/describe`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
         },
         body: JSON.stringify({ title, category }),
       });
@@ -98,6 +101,75 @@ export default function CreateListingPage() {
     }
   };
 
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const authToken = token || (typeof window !== 'undefined' ? localStorage.getItem('token') : null);
+    if (!authToken) {
+      setErrorMsg('Please sign in first to upload meal images.');
+      return;
+    }
+
+    setUploadingImage(true);
+    setErrorMsg('');
+    try {
+      const formData = new FormData();
+      formData.append('images', file);
+      const res = await fetch(`${apiBase}/api/listings/upload`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(data.urls) || data.urls.length === 0) {
+        throw new Error(data.error || 'Failed to upload image');
+      }
+      setImageUrl(data.urls[0]);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Image upload failed');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleAnalyzeImage = async () => {
+    if (!imageUrl) {
+      setErrorMsg('Upload or paste a meal photo URL first to run AI vision analysis.');
+      return;
+    }
+    const authToken = token || (typeof window !== 'undefined' ? localStorage.getItem('token') : null);
+    if (!authToken) {
+      setErrorMsg('Please sign in as a donor to use AI image analysis.');
+      return;
+    }
+    setAnalyzingImage(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch(`${apiBase}/api/listings/analyze-image`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ imageUrl }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'AI image analysis failed');
+      }
+      if (data.title) setTitle(data.title);
+      if (data.description) setDescription(data.description);
+      if (data.category && ['restaurant', 'event', 'hotel', 'caterer', 'household'].includes(data.category)) {
+        setCategory(data.category);
+      }
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'AI image analysis failed');
+    } finally {
+      setAnalyzingImage(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !quantity || !pickupAddress || !hasSafetyChecklist) {
@@ -108,9 +180,7 @@ export default function CreateListingPage() {
     setSubmitting(true);
     setErrorMsg('');
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
-    const spaUrl = process.env.NEXT_PUBLIC_SPA_URL || 'http://localhost:3000';
+    const authToken = token || (typeof window !== 'undefined' ? localStorage.getItem('token') : null);
 
     const payload = {
       title,
@@ -133,7 +203,7 @@ export default function CreateListingPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
         },
         body: JSON.stringify(payload),
       });
@@ -436,15 +506,37 @@ export default function CreateListingPage() {
 
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-              Photo URL (Optional)
+              Meal Photo Upload or URL (Optional)
             </label>
-            <input
-              type="url"
-              value={imageUrl}
-              onChange={(e) => setImageUrl(e.target.value)}
-              placeholder="https://images.unsplash.com/..."
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
-            />
+            <div className="flex flex-col sm:flex-row gap-2">
+              <label className="inline-flex items-center justify-center px-4 py-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer">
+                <span>{uploadingImage ? 'Uploading...' : '📷 Upload Photo'}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={handleFileUpload}
+                  disabled={uploadingImage}
+                  className="hidden"
+                />
+              </label>
+              <input
+                type="url"
+                value={imageUrl}
+                onChange={(e) => setImageUrl(e.target.value)}
+                placeholder="https://images.unsplash.com/..."
+                className="flex-1 px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500"
+              />
+              {imageUrl && (
+                <button
+                  type="button"
+                  onClick={handleAnalyzeImage}
+                  disabled={analyzingImage}
+                  className="px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold whitespace-nowrap disabled:opacity-50"
+                >
+                  {analyzingImage ? 'Scanning...' : '🤖 AI Auto-Fill'}
+                </button>
+              )}
+            </div>
           </div>
         </div>
 

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { fetchListings } from '@/lib/api';
 import { FoodListing } from '@/types';
+import { ListingsFilterBar } from '@/components/ListingsFilterBar';
 
 interface PageProps {
   searchParams: Promise<{
@@ -9,6 +10,9 @@ interface PageProps {
     dietary?: string;
     sort?: string;
     page?: string;
+    lat?: string;
+    lng?: string;
+    distance?: string;
   }>;
 }
 
@@ -17,13 +21,21 @@ export const metadata = {
   description: 'Discover available surplus food donations from local restaurants, caterers, and events in your community.',
 };
 
+function isListingExpiringSoon(expiryDate: string): boolean {
+  return new Date(expiryDate).getTime() - Date.now() < 3 * 3600 * 1000;
+}
+
 export default async function ListingsPage(props: PageProps) {
   const searchParams = await props.searchParams;
-  const page = parseInt(searchParams.page || '1', 10);
+  const parsedPage = parseInt(searchParams.page || '1', 10);
+  const page = Number.isNaN(parsedPage) || parsedPage < 1 ? 1 : parsedPage;
   const category = searchParams.category || '';
   const search = searchParams.search || '';
   const dietary = searchParams.dietary || '';
   const sort = searchParams.sort || '';
+  const lat = searchParams.lat || '';
+  const lng = searchParams.lng || '';
+  const distance = searchParams.distance || '';
 
   const data = await fetchListings({
     page,
@@ -32,7 +44,31 @@ export default async function ListingsPage(props: PageProps) {
     search,
     dietary,
     sort,
+    lat,
+    lng,
+    distance,
   });
+
+  const buildUrl = (overrides: Record<string, string | number | undefined>) => {
+    const query = new URLSearchParams();
+    const base: Record<string, string | number | undefined> = {
+      category,
+      search,
+      dietary,
+      sort,
+      lat,
+      lng,
+      distance,
+      ...overrides,
+    };
+    for (const [key, val] of Object.entries(base)) {
+      if (val !== undefined && val !== '') {
+        query.set(key, String(val));
+      }
+    }
+    const qs = query.toString();
+    return qs ? `/listings?${qs}` : '/listings';
+  };
 
   const categories = [
     { label: 'All Categories', value: '' },
@@ -54,18 +90,22 @@ export default async function ListingsPage(props: PageProps) {
           Fresh, surplus meals ready for immediate pickup and distribution.
         </p>
 
+        <ListingsFilterBar
+          initialSearch={search}
+          initialCategory={category}
+          initialSort={sort}
+          initialDietary={dietary}
+          hasLocation={Boolean(lat && lng)}
+        />
+
         {/* Filter categories pills */}
-        <div className="mt-6 flex flex-wrap gap-2 items-center">
+        <div className="mt-4 flex flex-wrap gap-2 items-center">
           {categories.map((cat) => {
             const isActive = category === cat.value;
-            const query = new URLSearchParams();
-            if (cat.value) query.set('category', cat.value);
-            if (search) query.set('search', search);
-
             return (
               <Link
                 key={cat.value}
-                href={`/listings?${query.toString()}`}
+                href={buildUrl({ category: cat.value, page: undefined })}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
                   isActive
                     ? 'bg-red-500 text-white shadow-sm'
@@ -83,17 +123,25 @@ export default async function ListingsPage(props: PageProps) {
       {data.listings.length === 0 ? (
         <div className="text-center py-20 bg-white rounded-2xl border border-slate-200 shadow-sm p-8">
           <span className="text-5xl">🍲</span>
-          <h3 className="mt-4 text-lg font-bold text-slate-800">No active surplus listings right now</h3>
+          <h3 className="mt-4 text-lg font-bold text-slate-800">No active surplus listings match your filters</h3>
           <p className="mt-2 text-sm text-slate-500 max-w-md mx-auto">
-            Check back shortly or register a proximity watchlist to be alerted when a nearby donor drops surplus food.
+            Try clearing your filters or check back shortly when a nearby donor posts surplus food.
           </p>
-          <div className="mt-6">
-            <a
-              href="http://localhost:3000/donor/create"
+          <div className="mt-6 flex justify-center gap-3">
+            {(category || search || dietary || lat) && (
+              <Link
+                href="/listings"
+                className="inline-flex items-center px-5 py-2.5 rounded-xl bg-slate-100 text-slate-800 font-semibold text-sm hover:bg-slate-200 transition-colors"
+              >
+                Reset Filters
+              </Link>
+            )}
+            <Link
+              href="/donor/create"
               className="inline-flex items-center px-5 py-2.5 rounded-xl bg-red-500 text-white font-semibold text-sm shadow hover:bg-red-600 transition-colors"
             >
               List Surplus Food as a Donor
-            </a>
+            </Link>
           </div>
         </div>
       ) : (
@@ -102,7 +150,7 @@ export default async function ListingsPage(props: PageProps) {
             const hasImages = item.image_urls && item.image_urls.length > 0;
             const imgUrl = hasImages ? item.image_urls[0] : null;
             const expiry = new Date(item.expiry_date);
-            const isExpiringSoon = expiry.getTime() - Date.now() < 3 * 3600 * 1000;
+            const isExpiringSoon = isListingExpiringSoon(item.expiry_date);
 
             return (
               <div
@@ -133,7 +181,12 @@ export default async function ListingsPage(props: PageProps) {
                     )}
                   </div>
 
-                  <div className="absolute bottom-3 right-3">
+                  <div className="absolute bottom-3 right-3 flex gap-1.5">
+                    {typeof item.distance_km === 'number' && (
+                      <span className="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-900/80 text-white shadow">
+                        {item.distance_km.toFixed(1)} km
+                      </span>
+                    )}
                     <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-900 shadow">
                       {item.remaining} {item.unit} left
                     </span>
@@ -196,7 +249,7 @@ export default async function ListingsPage(props: PageProps) {
         <div className="mt-12 flex justify-center items-center gap-2">
           {page > 1 && (
             <Link
-              href={`/listings?page=${page - 1}${category ? `&category=${category}` : ''}`}
+              href={buildUrl({ page: page - 1 })}
               className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               Previous
@@ -207,7 +260,7 @@ export default async function ListingsPage(props: PageProps) {
           </span>
           {page < data.pagination.totalPages && (
             <Link
-              href={`/listings?page=${page + 1}${category ? `&category=${category}` : ''}`}
+              href={buildUrl({ page: page + 1 })}
               className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               Next
@@ -218,4 +271,3 @@ export default async function ListingsPage(props: PageProps) {
     </div>
   );
 }
-

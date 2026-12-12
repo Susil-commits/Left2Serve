@@ -3,13 +3,23 @@ package jobs
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"left2serve/backend/database"
+	"left2serve/backend/utils"
+)
+
+const (
+	watchlistStreamKey   = "left2serve:stream:watchlist_match"
+	watchlistStreamGroup = "watchlist_workers"
 )
 
 type NotificationDispatcher func(ctx context.Context, userID int, notifType, title, message string, data map[string]any) error
@@ -48,6 +58,8 @@ type WatchlistMatchTask struct {
 type TaskQueue struct {
 	tasks      chan WatchlistMatchTask
 	workerCnt  int
+	consumerID string
+	rdb        *redis.Client
 	ctx        context.Context
 	cancel     context.CancelFunc
 	wg         sync.WaitGroup
@@ -66,11 +78,29 @@ func InitTaskQueue(workerCount int, queueCap int) *TaskQueue {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	rdb := utils.GetRedisClient()
 	q := &TaskQueue{
-		tasks:     make(chan WatchlistMatchTask, queueCap),
-		workerCnt: workerCount,
-		ctx:       ctx,
-		cancel:    cancel,
+		tasks:      make(chan WatchlistMatchTask, queueCap),
+		workerCnt:  workerCount,
+		consumerID: "worker-" + uuid.NewString()[:8],
+		rdb:        rdb,
+		ctx:        ctx,
+		cancel:     cancel,
+	}
+
+	if rdb != nil {
+		// Ensure Redis Stream consumer group exists (ignore BUSYGROUP if already created)
+		err := rdb.XGroupCreateMkStream(ctx, watchlistStreamKey, watchlistStreamGroup, "0").Err()
+		if err != nil && !strings.Contains(err.Error(), "BUSYGROUP") {
+			log.Printf("Warning: Redis Stream init failed (%v), falling back to in-memory task queue\n", err)
+			q.rdb = nil
+		} else {
+			log.Printf("Background task queue initialized using durable Redis Streams (%s)\n", q.consumerID)
+			for i := 0; i < workerCount; i++ {
+				q.wg.Add(1)
+				go q.redisWorkerLoop(i + 1)
+			}
+		}
 	}
 
 	for i := 0; i < workerCount; i++ {
@@ -89,9 +119,29 @@ func (q *TaskQueue) EnqueueWatchlistMatch(task WatchlistMatchTask) bool {
 	}
 
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	if q.isShutdown {
+		q.mu.Unlock()
 		return false
+	}
+	rdb := q.rdb
+	q.mu.Unlock()
+
+	if rdb != nil {
+		payload, err := json.Marshal(task)
+		if err == nil {
+			pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			err = rdb.XAdd(pubCtx, &redis.XAddArgs{
+				Stream: watchlistStreamKey,
+				MaxLen: 10000,
+				Approx: true,
+				Values: map[string]any{"payload": string(payload)},
+			}).Err()
+			cancel()
+			if err == nil {
+				return true
+			}
+			log.Printf("Warning: Redis XAdd failed (%v), falling back to memory channel\n", err)
+		}
 	}
 
 	select {
@@ -102,6 +152,52 @@ func (q *TaskQueue) EnqueueWatchlistMatch(task WatchlistMatchTask) bool {
 		log.Printf("Warning: TaskQueue channel full, running task in fallback goroutine\n")
 		go q.processWatchlistMatch(task)
 		return true
+	}
+}
+
+func (q *TaskQueue) redisWorkerLoop(workerID int) {
+	defer q.wg.Done()
+	consumerName := fmt.Sprintf("%s-%d", q.consumerID, workerID)
+
+	for {
+		select {
+		case <-q.ctx.Done():
+			return
+		default:
+		}
+
+		streams, err := q.rdb.XReadGroup(q.ctx, &redis.XReadGroupArgs{
+			Group:    watchlistStreamGroup,
+			Consumer: consumerName,
+			Streams:  []string{watchlistStreamKey, ">"},
+			Count:    5,
+			Block:    2 * time.Second,
+		}).Result()
+
+		if err != nil {
+			if q.ctx.Err() != nil {
+				return
+			}
+			if err != redis.Nil {
+				time.Sleep(500 * time.Millisecond)
+			}
+			continue
+		}
+
+		for _, stream := range streams {
+			for _, msg := range stream.Messages {
+				rawPayload, ok := msg.Values["payload"].(string)
+				if ok {
+					var task WatchlistMatchTask
+					if err := json.Unmarshal([]byte(rawPayload), &task); err == nil {
+						q.processWatchlistMatch(task)
+					}
+				}
+				ackCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				_ = q.rdb.XAck(ackCtx, watchlistStreamKey, watchlistStreamGroup, msg.ID).Err()
+				cancel()
+			}
+		}
 	}
 }
 
@@ -128,6 +224,10 @@ func (q *TaskQueue) processWatchlistMatch(task WatchlistMatchTask) {
 		}
 	}()
 
+	if database.DB == nil {
+		return
+	}
+
 	bgCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
@@ -138,10 +238,11 @@ func (q *TaskQueue) processWatchlistMatch(task WatchlistMatchTask) {
 	// This enables Postgres to use idx_watchlists_lat_lng to instantly discard out-of-range rows
 	maxRadiusKM := 100.0
 	latDelta := maxRadiusKM / 111.045
-	lngDelta := maxRadiusKM / (111.045 * math.Cos(task.Latitude*(math.Pi/180.0)))
-	if lngDelta < 0 {
-		lngDelta = -lngDelta
+	cosLat := math.Cos(task.Latitude * (math.Pi / 180.0))
+	if math.Abs(cosLat) < 0.01 {
+		cosLat = 0.01
 	}
+	lngDelta := math.Abs(maxRadiusKM / (111.045 * cosLat))
 
 	minLat, maxLat := task.Latitude-latDelta, task.Latitude+latDelta
 	minLng, maxLng := task.Longitude-lngDelta, task.Longitude+lngDelta
@@ -192,7 +293,15 @@ func (q *TaskQueue) QueueDepth() int {
 	if q == nil || q.tasks == nil {
 		return 0
 	}
-	return len(q.tasks)
+	depth := len(q.tasks)
+	if q.rdb != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		if info, err := q.rdb.XPending(ctx, watchlistStreamKey, watchlistStreamGroup).Result(); err == nil {
+			depth += int(info.Count)
+		}
+		cancel()
+	}
+	return depth
 }
 
 func (q *TaskQueue) Stop() {
@@ -209,4 +318,3 @@ func (q *TaskQueue) Stop() {
 	q.wg.Wait()
 	log.Println("TaskQueue stopped cleanly")
 }
-

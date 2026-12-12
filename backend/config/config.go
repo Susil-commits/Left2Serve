@@ -12,6 +12,7 @@ type Config struct {
 	Port                string
 	ClientURL           string
 	DatabaseURL         string
+	ReadDatabaseURL     string
 	DBHost              string
 	DBPort              int
 	DBUser              string
@@ -19,6 +20,7 @@ type Config struct {
 	DBName              string
 	DBSSL               bool
 	JWTSecret           string
+	MetricsToken        string
 	AdminCode           string
 	AdminEmail          string
 	CloudinaryCloudName string
@@ -34,6 +36,9 @@ type Config struct {
 	SMTPPass            string
 	SMTPFrom            string
 	RedisURL            string
+	VAPIDPublicKey      string
+	VAPIDPrivateKey     string
+	VAPIDSubject        string
 	IsProduction        bool
 }
 
@@ -46,6 +51,7 @@ func LoadConfig() (*Config, error) {
 	port := getEnv("PORT", "5000")
 	clientURL := getEnv("CLIENT_URL", "http://localhost:5173")
 	databaseURL := os.Getenv("DATABASE_URL")
+	readDatabaseURL := os.Getenv("READ_DATABASE_URL")
 	dbHost := os.Getenv("DB_HOST")
 	dbPort, _ := strconv.Atoi(getEnv("DB_PORT", "5432"))
 	dbUser := os.Getenv("DB_USER")
@@ -67,6 +73,7 @@ func LoadConfig() (*Config, error) {
 		Port:                port,
 		ClientURL:           clientURL,
 		DatabaseURL:         databaseURL,
+		ReadDatabaseURL:     readDatabaseURL,
 		DBHost:              dbHost,
 		DBPort:              dbPort,
 		DBUser:              dbUser,
@@ -74,6 +81,7 @@ func LoadConfig() (*Config, error) {
 		DBName:              dbName,
 		DBSSL:               dbSSL,
 		JWTSecret:           jwtSecret,
+		MetricsToken:        os.Getenv("METRICS_TOKEN"),
 		AdminCode:           os.Getenv("ADMIN_CODE"),
 		AdminEmail:          os.Getenv("ADMIN_EMAIL"),
 		CloudinaryCloudName: os.Getenv("CLOUDINARY_CLOUD_NAME"),
@@ -89,6 +97,9 @@ func LoadConfig() (*Config, error) {
 		SMTPPass:            os.Getenv("SMTP_PASS"),
 		SMTPFrom:            getEnv("SMTP_FROM", os.Getenv("SMTP_USER")),
 		RedisURL:            os.Getenv("REDIS_URL"),
+		VAPIDPublicKey:      os.Getenv("VAPID_PUBLIC_KEY"),
+		VAPIDPrivateKey:     os.Getenv("VAPID_PRIVATE_KEY"),
+		VAPIDSubject:        getEnv("VAPID_SUBJECT", "mailto:support@left2serve.com"),
 		IsProduction:        os.Getenv("NODE_ENV") == "production" || os.Getenv("GO_ENV") == "production",
 	}
 

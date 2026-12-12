@@ -20,6 +20,7 @@ export interface FoodListing {
   has_safety_checklist: boolean;
   donor_name?: string;
   donor_org?: string;
+  donor_phone?: string;
   distance_km?: number;
 }
 
@@ -34,9 +35,12 @@ export interface PaginatedListings {
 }
 
 export interface ImpactStats {
-  total_meals_saved: number;
-  total_listings: number;
-  active_donors: number;
-  co2_reduced_kg: number;
+  mealsSaved: number;
+  co2Kg: number;
+  trees: number;
+  waterLiters: number;
+  totalListings: number;
+  totalDonors: number;
+  totalReceivers: number;
+  offline?: boolean;
 }
-

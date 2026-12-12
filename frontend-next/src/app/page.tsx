@@ -7,8 +7,6 @@ export default async function Home() {
     fetchImpactStats(),
   ]);
 
-  const spaUrl = process.env.NEXT_PUBLIC_SPA_URL || 'http://localhost:3000';
-
   return (
     <div>
       {/* Hero Section */}
@@ -16,7 +14,11 @@ export default async function Home() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-red-100 text-red-700 text-xs font-bold mb-6 tracking-wide shadow-xs">
             <span>✨</span>
-            <span>{stats.total_meals_saved.toLocaleString()} Meals Rescued Across Communities</span>
+            <span>
+              {stats.offline
+                ? 'Hyperlocal Surplus Food Rescue Network'
+                : `${stats.mealsSaved.toLocaleString()} Meals Rescued Across Communities`}
+            </span>
           </div>
 
           <h1 className="text-4xl sm:text-6xl font-black text-slate-900 tracking-tight leading-tight max-w-4xl mx-auto">
@@ -35,12 +37,12 @@ export default async function Home() {
             >
               Browse Available Food →
             </Link>
-            <a
-              href={`${spaUrl}/donor/create`}
+            <Link
+              href="/donor/create"
               className="px-8 py-4 bg-white hover:bg-slate-50 text-slate-800 border-2 border-slate-200 rounded-2xl font-bold transition-all shadow-xs"
             >
               Donate Surplus as a Business
-            </a>
+            </Link>
           </div>
 
           <div className="mt-12 flex justify-center items-center gap-8 text-xs font-semibold text-slate-500">

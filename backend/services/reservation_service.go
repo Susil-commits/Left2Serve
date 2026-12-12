@@ -287,41 +287,52 @@ func (s *ReservationService) VerifyQR(ctx context.Context, tokenString string, u
 		return nil, utils.BadRequest("Invalid token action")
 	}
 
-	reservationID := int(claims["reservationId"].(float64))
+	resIDFloat, ok := claims["reservationId"].(float64)
+	if !ok || resIDFloat <= 0 {
+		return nil, utils.BadRequest("Invalid reservation ID in QR token")
+	}
+	reservationID := int(resIDFloat)
 
 	var res models.Reservation
 	var foodListingID int
-	err = database.DB.QueryRowContext(ctx, "SELECT id, food_listing_id, user_id, quantity, status FROM reservations WHERE id = $1", reservationID).Scan(
-		&res.ID, &foodListingID, &res.UserID, &res.Quantity, &res.Status,
-	)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, utils.NotFound("Reservation not found")
-		}
-		return nil, err
-	}
-
 	var donorID int
 	var title string
-	err = database.DB.QueryRowContext(ctx, "SELECT user_id, title FROM food_listings WHERE id = $1", foodListingID).Scan(&donorID, &title)
-	if err != nil || donorID != userID {
-		return nil, utils.Forbidden("Only the donor can scan this QR code")
-	}
 
-	if res.Status == "collected" {
-		return nil, utils.BadRequest("Already collected")
-	}
-	if res.Status != "approved" {
-		return nil, utils.BadRequest("Reservation is not approved")
-	}
+	err = database.WithTransaction(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, "SELECT id, food_listing_id, user_id, quantity, status FROM reservations WHERE id = $1 FOR UPDATE", reservationID).Scan(
+			&res.ID, &foodListingID, &res.UserID, &res.Quantity, &res.Status,
+		)
+		if err != nil {
+			if err == sql.ErrNoRows {
+				return utils.NotFound("Reservation not found")
+			}
+			return err
+		}
 
-	_, err = database.DB.ExecContext(ctx, "UPDATE reservations SET status = 'collected' WHERE id = $1", res.ID)
+		err = tx.QueryRowContext(ctx, "SELECT user_id, title FROM food_listings WHERE id = $1 FOR UPDATE", foodListingID).Scan(&donorID, &title)
+		if err != nil || donorID != userID {
+			return utils.Forbidden("Only the donor can scan this QR code")
+		}
+
+		if res.Status == "collected" {
+			return utils.BadRequest("Already collected")
+		}
+		if res.Status != "approved" {
+			return utils.BadRequest("Reservation is not approved")
+		}
+
+		if _, err := tx.ExecContext(ctx, "UPDATE reservations SET status = 'collected' WHERE id = $1", res.ID); err != nil {
+			return err
+		}
+
+		if err := database.RecomputeListingStatusTx(ctx, tx, foodListingID); err != nil {
+			return err
+		}
+		return GlobalBadgeService.AddMealsAndCheckBadgesTx(ctx, tx, donorID, res.Quantity)
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	_ = database.RecomputeListingStatus(ctx, foodListingID)
-	_ = GlobalBadgeService.AddMealsAndCheckBadges(ctx, donorID, res.Quantity)
 
 	_ = GlobalNotificationService.CreateNotification(
 		ctx,
@@ -342,54 +353,81 @@ func (s *ReservationService) VerifyQR(ctx context.Context, tokenString string, u
 	return &res, nil
 }
 
+func isValidReservationTransition(fromStatus, toStatus string) bool {
+	switch fromStatus {
+	case "pending":
+		return toStatus == "approved" || toStatus == "collected" || toStatus == "cancelled"
+	case "approved":
+		return toStatus == "collected" || toStatus == "cancelled"
+	default:
+		return false
+	}
+}
+
 func (s *ReservationService) UpdateReservationStatus(ctx context.Context, reservationID, userID int, status string) (*models.Reservation, error) {
 	var res models.Reservation
 	var foodListingID int
-	err := database.DB.QueryRowContext(ctx, "SELECT id, food_listing_id, user_id, quantity, status FROM reservations WHERE id = $1", reservationID).Scan(
-		&res.ID, &foodListingID, &res.UserID, &res.Quantity, &res.Status,
-	)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, utils.NotFound("Reservation not found")
-		}
-		return nil, err
-	}
-
 	var donorID int
 	var title, pickupAddress string
-	err = database.DB.QueryRowContext(ctx, "SELECT user_id, title, pickup_address FROM food_listings WHERE id = $1", foodListingID).Scan(&donorID, &title, &pickupAddress)
+	var isOwner, isReserver bool
+
+	err := database.WithTransaction(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, "SELECT id, food_listing_id, user_id, quantity, status FROM reservations WHERE id = $1 FOR UPDATE", reservationID).Scan(
+			&res.ID, &foodListingID, &res.UserID, &res.Quantity, &res.Status,
+		)
+		if err != nil {
+			if err == sql.ErrNoRows {
+				return utils.NotFound("Reservation not found")
+			}
+			return err
+		}
+
+		err = tx.QueryRowContext(ctx, "SELECT user_id, title, pickup_address FROM food_listings WHERE id = $1 FOR UPDATE", foodListingID).Scan(&donorID, &title, &pickupAddress)
+		if err != nil {
+			return err
+		}
+
+		isOwner = donorID == userID
+		isReserver = res.UserID == userID
+
+		if !isOwner && !isReserver {
+			return utils.Forbidden("Not authorized")
+		}
+
+		allowed := false
+		if isOwner && (status == "approved" || status == "collected") {
+			allowed = true
+		}
+		if isReserver && status == "cancelled" {
+			allowed = true
+		}
+
+		if !allowed {
+			return utils.BadRequest(fmt.Sprintf("Cannot set status to %s", status))
+		}
+
+		if res.Status == status {
+			return utils.BadRequest(fmt.Sprintf("Reservation is already %s", status))
+		}
+		if !isValidReservationTransition(res.Status, status) {
+			return utils.BadRequest(fmt.Sprintf("Cannot transition reservation from %s to %s", res.Status, status))
+		}
+
+		if _, err := tx.ExecContext(ctx, "UPDATE reservations SET status = $1 WHERE id = $2", status, reservationID); err != nil {
+			return err
+		}
+
+		if err := database.RecomputeListingStatusTx(ctx, tx, foodListingID); err != nil {
+			return err
+		}
+
+		if status == "collected" {
+			return GlobalBadgeService.AddMealsAndCheckBadgesTx(ctx, tx, donorID, res.Quantity)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-
-	isOwner := donorID == userID
-	isReserver := res.UserID == userID
-
-	if !isOwner && !isReserver {
-		return nil, utils.Forbidden("Not authorized")
-	}
-
-	allowed := false
-	if isOwner && (status == "approved" || status == "collected") {
-		allowed = true
-	}
-	if isReserver && status == "cancelled" {
-		allowed = true
-	}
-
-	if !allowed {
-		return nil, utils.BadRequest(fmt.Sprintf("Cannot set status to %s", status))
-	}
-
-	_, err = database.DB.ExecContext(ctx, "UPDATE reservations SET status = $1 WHERE id = $2", status, reservationID)
-	if err != nil {
-		return nil, err
-	}
-
-	_ = database.RecomputeListingStatus(ctx, foodListingID)
-
-	if status == "collected" {
-		_ = GlobalBadgeService.AddMealsAndCheckBadges(ctx, donorID, res.Quantity)
 	}
 
 	var reserverName, reserverEmail string

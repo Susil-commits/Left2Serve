@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
+import { PushOptIn } from '@/components/PushOptIn';
 
 export function Navbar() {
   const { user, logout, loading } = useAuth();
@@ -46,6 +47,7 @@ export function Navbar() {
         </div>
 
         <div className="flex items-center gap-3">
+          <PushOptIn />
           {loading ? (
             <div className="w-8 h-8 rounded-full bg-slate-100 animate-pulse" />
           ) : user ? (

@@ -9,6 +9,9 @@ export async function fetchListings(params: {
   search?: string;
   dietary?: string;
   sort?: string;
+  lat?: string;
+  lng?: string;
+  distance?: string;
 }): Promise<PaginatedListings> {
   const query = new URLSearchParams();
   if (params.page) query.set('page', params.page.toString());
@@ -17,10 +20,13 @@ export async function fetchListings(params: {
   if (params.search) query.set('search', params.search);
   if (params.dietary) query.set('dietary', params.dietary);
   if (params.sort) query.set('sort', params.sort);
+  if (params.lat) query.set('lat', params.lat);
+  if (params.lng) query.set('lng', params.lng);
+  if (params.distance) query.set('distance', params.distance);
 
   try {
     const res = await fetch(`${API_BASE}/api/listings?${query.toString()}`, {
-      next: { revalidate: 30 }, // Next.js ISR (Incremental Static Regeneration every 30s)
+      next: { revalidate: 30 },
     });
 
     if (!res.ok) {
@@ -29,7 +35,6 @@ export async function fetchListings(params: {
 
     return await res.json();
   } catch {
-    // Graceful fallback empty response if backend is offline during build
     return {
       listings: [],
       pagination: { page: 1, limit: 12, total: 0, totalPages: 1 },
@@ -66,11 +71,14 @@ export async function fetchImpactStats(): Promise<ImpactStats> {
     return await res.json();
   } catch {
     return {
-      total_meals_saved: 12450,
-      total_listings: 3200,
-      active_donors: 480,
-      co2_reduced_kg: 31125,
+      mealsSaved: 0,
+      co2Kg: 0,
+      trees: 0,
+      waterLiters: 0,
+      totalListings: 0,
+      totalDonors: 0,
+      totalReceivers: 0,
+      offline: true,
     };
   }
 }
-

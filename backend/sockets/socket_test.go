@@ -2,10 +2,31 @@ package sockets
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 
 	"left2serve/backend/config"
 )
+
+func TestWebSocketOriginCheck(t *testing.T) {
+	cfg := &config.Config{
+		ClientURL: "https://app.left2serve.com",
+	}
+	srv := InitSocketServer(cfg)
+	upgrader := srv.newUpgrader()
+
+	allowedReq, _ := http.NewRequest(http.MethodGet, "/socket.io/", nil)
+	allowedReq.Header.Set("Origin", "https://app.left2serve.com")
+	if !upgrader.CheckOrigin(allowedReq) {
+		t.Errorf("Expected configured ClientURL origin to be allowed")
+	}
+
+	blockedReq, _ := http.NewRequest(http.MethodGet, "/socket.io/", nil)
+	blockedReq.Header.Set("Origin", "https://evil-attacker.example.com")
+	if upgrader.CheckOrigin(blockedReq) {
+		t.Errorf("Expected unknown origin to be rejected")
+	}
+}
 
 func TestSocketServerRegistrationAndRooms(t *testing.T) {
 	cfg := &config.Config{}

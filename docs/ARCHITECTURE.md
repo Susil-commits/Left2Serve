@@ -1,6 +1,6 @@
 # 🏛️ Left2Serve System Architecture & Technical Design
 
-This document details the software architecture, system components, data models, communication flows, and deployment topologies of the **Left2Serve** platform.
+This document details the software architecture, distributed scaling subsystems, data models, communication flows, and deployment topologies of the **Left2Serve** platform.
 
 ---
 
@@ -8,14 +8,14 @@ This document details the software architecture, system components, data models,
 1. [High-Level System & Component Architecture](#1-high-level-system--component-architecture)
 2. [Dual-Frontend & Migration Architecture (Strangler Fig Pattern)](#2-dual-frontend--migration-architecture-strangler-fig-pattern)
 3. [End-to-End Donation & Claiming Workflow](#3-end-to-end-donation--claiming-workflow)
-4. [Real-Time Messaging & Background Worker Subsystem](#4-real-time-messaging--background-worker-subsystem)
+4. [Real-Time Messaging, Distributed Locks & Worker Subsystem](#4-real-time-messaging-distributed-locks--worker-subsystem)
 5. [Database Entity-Relationship Diagram (ERD)](#5-database-entity-relationship-diagram-erd)
 
 ---
 
 ## 1. High-Level System & Component Architecture
 
-Left2Serve is structured as a cloud-native, decoupled platform featuring dual client frontends, a high-performance Go (Gin) + tRPC compatibility backend, PostgreSQL database, in-memory/Redis caching, concurrent goroutine background workers, and third-party integrations.
+Left2Serve is structured as a cloud-native, horizontally scalable platform featuring an NGINX Strangler Fig edge gateway, dual client frontends (Next.js App Router + legacy Vite SPA), a Go (Gin) API backend with structured `slog` observability and Prometheus `/metrics`, PostgreSQL (with PostGIS spatial indexing, advisory locks, and optional read-replica routing), and Redis (distributed caching, sliding-window rate limiting, WebSocket Pub/Sub, and Redis Streams worker queues).
 
 ```mermaid
 flowchart TB
@@ -29,97 +29,97 @@ flowchart TB
 
     %% Edge & Presentation
     subgraph Presentation["🌐 Ingress & Presentation Layer"]
-        NextApp["Modern Next.js 15 App Router\n(SSR / SEO / Public Pages :3001)"]
-        ViteApp["Legacy React + Vite SPA\n(Client Dashboards / Maps :3000)"]
+        Nginx["NGINX Reverse Proxy (:80)\n(Strangler Fig Unified Origin)"]
+        NextApp["Modern Next.js App Router\n(SSR / SEO / Auth / Donor Portal :3001)"]
+        ViteApp["Legacy React + Vite SPA\n(Maps / QR Scanner / Admin / Chat :3000)"]
     end
 
-    Donor --> NextApp
-    Donor --> ViteApp
-    NGO --> ViteApp
-    Volunteer --> ViteApp
-    Admin --> ViteApp
+    Donor --> Nginx
+    NGO --> Nginx
+    Volunteer --> Nginx
+    Admin --> Nginx
+    Nginx -->|"Public / SSR / Auth / Donor"| NextApp
+    Nginx -->|"Dashboards / Map / Admin / Chat"| ViteApp
 
     %% Security & Gateway
-    subgraph Gateway["🛡️ Security & API Gateway Layer"]
-        SecurityHeaders["Security Headers Middleware"]
-        Cors["Dynamic CORS Guard"]
-        RateLimit["Rate Limiters (API, Auth, AI)"]
-        RequestID["Request ID Tracing"]
+    subgraph Gateway["🛡️ Security & Observability Layer"]
+        Slog["Structured slog Logger + Request ID"]
+        Cors["Origin & CORS Guard (HTTP + WebSocket)"]
+        RateLimit["Redis Distributed Rate Limiters (API, Auth, AI)"]
+        Metrics["Prometheus Metrics Collector (/metrics)"]
         AuthMiddleware["JWT + RBAC + 2FA Auth"]
     end
 
-    NextApp --> SecurityHeaders
-    ViteApp --> SecurityHeaders
-    SecurityHeaders --> Cors --> RateLimit --> RequestID --> AuthMiddleware
+    Nginx -->|"/api, /socket.io, /metrics"| Slog
+    Slog --> Cors --> RateLimit --> Metrics --> AuthMiddleware
 
     %% Backend Services
-    subgraph Backend["⚙️ Backend Core (Go 1.24 & Gin :5000)"]
-        RestAPI["REST API Handlers\n(/api/auth, /api/listings, /api/reservations, /api/forum, /api/ai)"]
-        TRPCRouter["tRPC Compatibility Layer\n(/trpc/* Handlers)"]
-        SocketServer["Socket.IO v4 Server (Go)\n(Real-time chat & notifications)"]
-        CronManager["Native Go Background Scheduler\n(Repeatable Cron Sweepers)"]
+    subgraph Backend["⚙️ Backend Core (Go & Gin :5000)"]
+        RestAPI["REST API Handlers\n(/api/auth, /api/listings, /api/reservations, /api/notifications, /api/ai)"]
+        Health["Probes (/api/health/live, /api/health/ready)"]
+        SocketServer["Socket.IO v4 Server (Go)\n(Origin-Validated WebSockets)"]
+        CronManager["Cluster-Safe Cron Scheduler\n(PostgreSQL Advisory Locks)"]
     end
 
     AuthMiddleware --> RestAPI
-    AuthMiddleware --> TRPCRouter
-    ViteApp <-->|WebSocket| SocketServer
+    Nginx <-->|WebSocket| SocketServer
 
     %% Storage & Cache
-    subgraph Persistence["💾 Data & Cache Layer"]
-        Postgres[(PostgreSQL Database\nManaged via Go database/sql & lib/pq)]
-        RedisCache[(Redis Store\nCache & Rate Limit Store)]
-        SchedulerQueue[(Go Concurrent Cron Scheduler\n'background-jobs')]
+    subgraph Persistence["💾 Distributed Data & Event Layer"]
+        Postgres[(PostgreSQL + PostGIS Primary\nRow-Locked Transactions & GiST Indexes)]
+        ReadReplica[(Optional Read Replica\nREAD_DATABASE_URL)]
+        RedisStore[(Redis Store\nCache + Rate Limits + Pub/Sub + Streams)]
     end
 
-    RestAPI --> Postgres
-    TRPCRouter --> Postgres
-    RestAPI --> RedisCache
-    CronManager --> SchedulerQueue
+    RestAPI -->|"Writes & Tx"| Postgres
+    RestAPI -->|"GET /listings & /impact"| ReadReplica
+    RestAPI --> RedisStore
+    SocketServer <-->|"Pub/Sub: left2serve:socket:broadcast"| RedisStore
+    CronManager -->|"pg_try_advisory_xact_lock"| Postgres
 
     %% Workers
-    subgraph Workers["⚡ Async Background Routines"]
-        Worker["Go Goroutine Sweepers\n(TTL Sweeper, Daily Maintenance, Email Sender)"]
+    subgraph Workers["⚡ Durable Worker Pool"]
+        Worker["TaskQueue Workers\n(Redis Streams XREADGROUP + Memory Fallback)"]
     end
 
-    SchedulerQueue --> Worker
+    RestAPI -->|"XADD WatchlistMatchTask"| RedisStore
+    RedisStore --> Worker
     Worker --> Postgres
 
     %% External Services
     subgraph External["☁️ External Services & Integrations"]
-        Gemini["Google Gemini AI\n(Smart Listing Descriptions & Guardrails)"]
-        Razorpay["Razorpay Gateway\n(Payment & Order Verification)"]
-        Cloudinary["Cloudinary CDN\n(Image Asset Storage)"]
-        Sentry["Sentry APM\n(Profiling & Error Tracing)"]
-        SMTP["SMTP / Email Service"]
+        Gemini["Google Gemini AI\n(Descriptions & Vision Analysis)"]
+        Razorpay["Razorpay Gateway\n(Transactional Payment Orders)"]
+        WebPush["Browser Web Push (sw.js)\n(/api/notifications/subscribe)"]
+        SMTP["SMTP / SendGrid Email"]
     end
 
     RestAPI --> Gemini
     RestAPI --> Razorpay
-    RestAPI --> Cloudinary
-    Backend --> Sentry
-    Worker --> SMTP
+    RestAPI --> WebPush
+    RestAPI --> SMTP
 ```
 
 ---
 
 ## 2. Dual-Frontend & Migration Architecture (Strangler Fig Pattern)
 
-Left2Serve uses the **Strangler Fig Pattern** to migrate incrementally from a legacy Vite single-page application (SPA) to a modern Next.js 15 Server-Side Rendered (SSR) architecture without operational downtime.
+Left2Serve uses the **Strangler Fig Pattern** behind a unified [`nginx.conf`](file:///c:/Users/nayak/OneDrive/Desktop/Projects/web/Left2Serve/nginx.conf) reverse proxy on port `80` so sessions (`localStorage` & `left2serve_token` cookie) seamlessly carry over between modern Next.js SSR routes and legacy Vite SPA dashboards without CORS friction.
 
 ```mermaid
 flowchart LR
-    User([🌐 Incoming Web Traffic]) --> Router{{"Reverse Proxy / Edge Ingress"}}
+    User([🌐 Incoming Traffic :80]) --> Nginx{{"NGINX Ingress Gateway"}}
 
-    subgraph NextSSR["⚡ Modern Frontend (Next.js 15 App Router - Port 3001)"]
-        Landing["/ (Home & Discovery)"]
-        FoodFeed["/listings (Public Feed & SSR SEO)"]
-        DonorPortal["/donor/create (AI-assisted listing form)"]
-        About["/about & /impact (Static/Dynamic Stats)"]
-        RSC["React Server Components (RSC)"]
-        ClientNext["Client Islands & Hydration"]
+    subgraph NextSSR["⚡ Modern Frontend (Next.js App Router - :3001)"]
+        Landing["/ (Home & Live Impact)"]
+        FoodFeed["/listings (Search, Sort, Geo & Dietary Filters)"]
+        FoodDetail["/listings/[id] (Dynamic OG SEO + Direct Reserve)"]
+        DonorPortal["/donor/create (AI Enhance + Photo Upload + Vision Scan)"]
+        ImpactPage["/impact (Live Carbon & Water Footprint)"]
+        AuthPages["/login & /register (JWT + 2FA + Role Onboarding)"]
     end
 
-    subgraph ViteLegacy["📦 Legacy Frontend (Vite + React Router - Port 3000)"]
+    subgraph ViteLegacy["📦 Legacy Frontend (Vite + React SPA - :3000)"]
         MapDash["/dashboard/map (Leaflet Clustering)"]
         ChatRealtime["/chat/:reservationId (Socket.IO)"]
         QRScanner["/verify-pickup (HTML5 QR Scanner)"]
@@ -127,151 +127,99 @@ flowchart LR
         ForumBoard["/community/forum"]
     end
 
-    Router -->|"Public / SEO / SSR Routes"| NextSSR
-    Router -->|"Complex Interactive / Map / Admin"| ViteLegacy
-
-    subgraph SharedLayer["🔗 Shared Application State & Services"]
-        Zustand["Zustand Client Store (Auth Token & User Profile)"]
-        TanStack["TanStack Query (Cache Invalidation)"]
-        TRPCClient["@trpc/client (Shared Type Definitions)"]
-    end
-
-    NextSSR -.-> SharedLayer
-    ViteLegacy -.-> SharedLayer
-
-    subgraph BackendAPI["🚀 Left2Serve API Backend (:5000)"]
-        API["REST & tRPC Endpoints"]
-    end
-
-    SharedLayer --> BackendAPI
+    Nginx -->|"^/(_next|listings|impact|donor|login|register) and ="| NextSSR
+    Nginx -->|"^/(api|socket.io|metrics|uploads|trpc)"| BackendAPI["🚀 Left2Serve Go API (:5000)"]
+    Nginx -->|"All remaining interactive routes"| ViteLegacy
 ```
 
 ---
 
 ## 3. End-to-End Donation & Claiming Workflow
 
-This sequence diagram illustrates the lifecycle of a food listing—from AI-enhanced listing creation by a donor, geospatial matching with watchlists, reservation claiming with Razorpay payment, real-time messaging, to physical QR handoff and impact audit.
+This sequence diagram illustrates the lifecycle of a food listing—from AI-enhanced listing creation by a donor, durable Redis Streams watchlist matching, row-locked reservation claiming (free or Razorpay), real-time Redis Pub/Sub messaging, to atomic QR handover and badge awards.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Donor as 🍲 Food Donor
     actor Recipient as 🏢 Recipient / NGO
-    participant Client as 🖥️ Frontend Client
+    participant Client as 🖥️ Next.js / SPA Client
     participant API as ⚙️ Go Backend (Gin)
     participant AI as 🤖 Gemini AI
-    participant DB as 🐘 PostgreSQL
-    participant Redis as ⚡ Redis Cache
+    participant DB as 🐘 PostgreSQL (Tx)
+    participant Redis as ⚡ Redis (Streams + Pub/Sub)
     participant Socket as 🔌 Socket.IO v4 (Go)
-    participant Pay as 💳 Razorpay Gateway
 
     %% Phase 1: Listing Creation
     Note over Donor, API: Phase 1: Listing Creation & AI Enhancement
-    Donor->>Client: Enter rough food details & upload image
-    Client->>API: POST /api/ai/describe { name, quantity, category }
-    API->>AI: Generate appetizing description & safety tags
-    AI-->>API: Returns formatted summary & tags
-    API-->>Client: Auto-populated title, description, storage tips
-    Donor->>Client: Confirm & Publish Listing
-    Client->>API: POST /api/listings (Payload + Geo Coordinates)
+    Donor->>Client: Upload food photo & enter title
+    Client->>API: POST /api/listings/upload & /api/listings/analyze-image
+    API->>AI: Vision analysis & appetizing description
+    AI-->>API: Returns title, category & formatted summary
+    Donor->>Client: Confirm Safety Checklist & Publish
+    Client->>API: POST /api/listings
     API->>DB: INSERT into food_listings
-    API->>Redis: Enqueue watchlist matching task
+    API->>Redis: XADD left2serve:stream:watchlist_match
 
     %% Phase 2: Notification & Discovery
-    Note over API, Recipient: Phase 2: Proximity Alert & Discovery
-    Redis->>API: Match listings with active watchlists within radius
-    API->>Socket: Emit 'new_nearby_listing' to matched user rooms
-    Socket-->>Recipient: Real-time push notification & alert banner
+    Note over API, Recipient: Phase 2: Durable Proximity Alert
+    Redis->>API: Consumer Group XREADGROUP + bounding-box query
+    API->>DB: INSERT into notifications
+    API->>Redis: PUBLISH left2serve:socket:broadcast
+    Redis->>Socket: Deliver to matched user_{id} room across pods
+    Socket-->>Recipient: Real-time alert banner + Service Worker Push
 
-    %% Phase 3: Reservation & Payment
-    Note over Recipient, Pay: Phase 3: Reservation & Checkout
-    Recipient->>Client: View listing & Request Reservation
-    alt Paid Listing
-        Client->>API: POST /api/reservations (payment_method: 'razorpay')
-        API->>Pay: Create Razorpay Order
-        Pay-->>API: Return order_id
-        API-->>Client: Return order details
-        Recipient->>Pay: Complete checkout (UPI / Card)
-        Pay-->>Client: Payment signature & payment_id
-        Client->>API: POST /api/payments/verify
-        API->>DB: INSERT Reservation (status: 'confirmed', payment: 'paid')
-    else Free Donation
-        Client->>API: POST /api/reservations (payment_method: 'free')
-        API->>DB: INSERT Reservation (status: 'approved', payment: 'free')
-    end
+    %% Phase 3: Reservation
+    Note over Recipient, DB: Phase 3: Atomic Row-Locked Reservation
+    Recipient->>Client: View /listings/[id] & Reserve quantity
+    Client->>API: POST /api/reservations (or /api/payments/create-order)
+    API->>DB: BEGIN Tx -> SELECT food_listings FOR UPDATE
+    API->>DB: GetAvailabilityTx -> INSERT reservation -> RecomputeListingStatusTx -> COMMIT
 
-    %% Phase 4: Real-Time Coordination
-    Note over Donor, Socket: Phase 4: Coordination & Pickup Handoff
-    API->>Socket: Join Donor & Recipient to room `reservation_{id}`
-    Recipient->>Socket: Send chat message: "Arriving in 15 minutes"
-    Socket-->>Donor: Instant message delivery
-    Recipient->>Donor: Meet at pickup address & show QR verification code
-    Donor->>Client: Scan / Confirm pickup with Safety Checklist
-    Client->>API: PATCH /api/reservations/:id (status: 'completed')
-    API->>DB: UPDATE food_listing (status: 'completed')
-    API->>DB: Increment User.meals_saved metric
-    API->>DB: INSERT into audit_logs
-
-    %% Phase 5: Feedback & Impact
-    Note over Donor, Recipient: Phase 5: Rating & Community Impact
-    Client->>API: POST /api/reviews { rating: 5, comment: "Great quality food!" }
-    API->>DB: INSERT into reviews
-    API-->>Donor: Real-time badge & impact update
+    %% Phase 4: Coordination & QR Handoff
+    Note over Donor, Socket: Phase 4: Coordination & Atomic QR Handoff
+    Recipient->>Socket: Send chat message via reservation_{id} room
+    Socket->>Redis: Cross-pod Pub/Sub fan-out to Donor
+    Recipient->>Donor: Present dynamic QR token at pickup
+    Donor->>Client: Scan QR -> POST /api/reservations/verify-qr
+    Client->>API: Verify JWT QR token & lock reservation FOR UPDATE
+    API->>DB: Enforce state transition -> UPDATE status='collected'
+    API->>DB: AddMealsAndCheckBadgesTx (lock user row & award badges)
 ```
 
 ---
 
-## 4. Real-Time Messaging & Background Worker Subsystem
+## 4. Real-Time Messaging, Distributed Locks & Worker Subsystem
 
-Left2Serve combines WebSocket connection rooms via Socket.IO v4 with Go native cron schedulers and concurrent worker goroutines for scheduled and asynchronous workloads.
+Left2Serve eliminates single-instance bottlenecks across multi-pod deployments using Redis Pub/Sub for WebSocket room synchronization, Redis Streams for persistent background tasks, and PostgreSQL advisory locks for cluster-wide cron execution.
 
 ```mermaid
 flowchart TD
-    subgraph WebSocketTier["🔌 Socket.IO v4 (Go) Real-Time Channels"]
+    subgraph WebSocketTier["🔌 Socket.IO v4 Cluster Backplane"]
         direction TB
-        ConnHandler["Socket Connection Handler\n(JWT Authentication Handshake)"]
-        
+        ConnHandler["Origin-Validated WebSocket Upgrader\n(Shared CORS Policy + JWT Handshake)"]
+        PubSub["Redis Pub/Sub Channel\n'left2serve:socket:broadcast'"]
+
         subgraph Rooms["Active Socket Rooms"]
-            UserRoom["Room: 'user_{userId}'\n(Personal Alerts, System Updates)"]
-            ChatRoom["Room: 'reservation_{resId}'\n(Donor-Recipient Chat Channel)"]
-            FeedRoom["Room: 'listings_feed'\n(Live Inventory Broadcasts)"]
+            UserRoom["Room: 'user_{userId}'"]
+            ChatRoom["Room: 'reservation_{resId}'"]
         end
 
         ConnHandler --> UserRoom
         ConnHandler --> ChatRoom
-        ConnHandler --> FeedRoom
+        UserRoom <-->|"Cross-Pod Fan-Out"| PubSub
+        ChatRoom <-->|"Cross-Pod Fan-Out"| PubSub
     end
 
-    subgraph EventTriggers["📡 Event Dispatchers"]
-        MsgEvent["New Message Event"] --> ChatRoom
-        StatusEvent["Reservation Status Change"] --> UserRoom
-        ListingEvent["New Available Listing"] --> FeedRoom
-    end
-
-    subgraph GoWorkerTier["⚡ Go Concurrent Scheduler & Worker Pipeline"]
+    subgraph GoWorkerTier["⚡ Cluster-Safe Cron & Durable Queue"]
         direction TB
-        Scheduler["Go Native Cron Job Manager\n(robfig/cron & goroutines)"]
+        Scheduler["robfig/cron Scheduler\n(Guarded by pg_try_advisory_xact_lock)"]
+        TaskQueue["TaskQueue Worker Pool\n(Redis Streams XREADGROUP + XACK)"]
 
-        subgraph Schedulers["Scheduled Sweeper Routines"]
-            Cron5Min["sweep-expired-routine\n(Runs every 5 minutes)"]
-            CronMidnight["daily-maintenance-routine\n(Runs daily at midnight)"]
-        end
-
-        Scheduler --> Cron5Min
-        Scheduler --> CronMidnight
-
-        subgraph WorkerProcess["Worker Execution Engine"]
-            Task1["Routine: 'SweepExpiredListings'\n• Query listings WHERE expiry_date < NOW() AND status = 'available'\n• UPDATE status = 'expired'"]
-            Task2["Routine: 'DailyMaintenance'\n• Purge notifications older than 30 days\n• Auto-cancel orphaned reservations"]
-            Task3["Routine: 'SendEmailAsync'\n• SMTP goroutine dispatch for receipts & alerts"]
-
-            Cron5Min --> Task1
-            CronMidnight --> Task2
-            APIWorkerReq["Ad-hoc Tasks (e.g., SMTP dispatch)"] --> Task3
-        end
-
-        Task1 --> DBTarget[(PostgreSQL Database)]
-        Task2 --> DBTarget
+        Cron5Min["sweep-expired (5m)\nLockKey: 72001"] --> Scheduler
+        CronMidnight["daily-maintenance (00:00)\nLockKey: 72002"] --> Scheduler
+        Scheduler --> DBTarget[(PostgreSQL Primary)]
+        TaskQueue --> DBTarget
     end
 ```
 

@@ -1,7 +1,9 @@
 package routes
 
 import (
+	"crypto/subtle"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -12,11 +14,32 @@ import (
 	"left2serve/backend/utils"
 )
 
+func metricsAuthMiddleware(cfg *config.Config) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if cfg == nil || cfg.MetricsToken == "" {
+			c.Next()
+			return
+		}
+		auth := c.GetHeader("Authorization")
+		expected := "Bearer " + cfg.MetricsToken
+		if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(auth)), []byte(expected)) != 1 {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized metrics access"})
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
 func SetupRouter(cfg *config.Config) *gin.Engine {
 	r := gin.New()
 
-	// Default Gin logger and recovery
-	r.Use(gin.Logger())
+	// Structured logging (or Gin default if logger uninitialized) and recovery
+	if utils.Logger != nil {
+		r.Use(utils.SlogRequestLogger())
+	} else {
+		r.Use(gin.Logger())
+	}
 	r.Use(gin.Recovery())
 
 	// Security & CORS middlewares
@@ -33,8 +56,10 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	// Root API Info & Health checks
 	r.GET("/", controllers.GlobalHealthController.Root)
 	r.GET("/api/health", controllers.GlobalHealthController.Health)
+	r.GET("/api/health/live", controllers.GlobalHealthController.Live)
+	r.GET("/api/health/ready", controllers.GlobalHealthController.Ready)
 	r.GET("/api/health/notifications", controllers.GlobalHealthController.NotificationsHealth)
-	r.GET("/metrics", controllers.GlobalHealthController.Metrics)
+	r.GET("/metrics", metricsAuthMiddleware(cfg), controllers.GlobalHealthController.Metrics)
 
 	// tRPC Compatibility
 	r.Any("/trpc/*any", controllers.GlobalHealthController.TRPCCompat)

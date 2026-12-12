@@ -14,26 +14,38 @@ import (
 	"left2serve/backend/config"
 )
 
-var DB *sql.DB
+var (
+	DB     *sql.DB
+	ReadDB *sql.DB
+)
+
+// GetReadDB returns the configured read replica pool, falling back to the primary DB pool.
+func GetReadDB() *sql.DB {
+	if ReadDB != nil {
+		return ReadDB
+	}
+	return DB
+}
+
+func appendSSLMode(connStr string, ssl bool) string {
+	if strings.Contains(connStr, "sslmode=") {
+		return connStr
+	}
+	sep := "?"
+	if strings.Contains(connStr, "?") {
+		sep = "&"
+	}
+	if ssl {
+		return connStr + sep + "sslmode=require"
+	}
+	return connStr + sep + "sslmode=disable"
+}
 
 func Connect(cfg *config.Config) (*sql.DB, error) {
 	var connStr string
 
 	if cfg.DatabaseURL != "" {
-		connStr = cfg.DatabaseURL
-		if cfg.DBSSL && !strings.Contains(connStr, "sslmode=") {
-			if strings.Contains(connStr, "?") {
-				connStr += "&sslmode=require"
-			} else {
-				connStr += "?sslmode=require"
-			}
-		} else if !strings.Contains(connStr, "sslmode=") {
-			if strings.Contains(connStr, "?") {
-				connStr += "&sslmode=disable"
-			} else {
-				connStr += "?sslmode=disable"
-			}
-		}
+		connStr = appendSSLMode(cfg.DatabaseURL, cfg.DBSSL)
 	} else {
 		sslMode := "disable"
 		if cfg.DBSSL || strings.Contains(cfg.DBHost, "supabase.co") || strings.Contains(cfg.DBHost, "supabase.com") {
@@ -56,9 +68,10 @@ func Connect(cfg *config.Config) (*sql.DB, error) {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 
-	db.SetMaxOpenConns(25)
-	db.SetMaxIdleConns(10)
+	db.SetMaxOpenConns(50)
+	db.SetMaxIdleConns(20)
 	db.SetConnMaxLifetime(5 * time.Minute)
+	db.SetConnMaxIdleTime(2 * time.Minute)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -68,6 +81,30 @@ func Connect(cfg *config.Config) (*sql.DB, error) {
 	}
 
 	DB = db
+	ReadDB = db
+
+	if cfg.ReadDatabaseURL != "" {
+		readConn := appendSSLMode(cfg.ReadDatabaseURL, cfg.DBSSL)
+		rdb, err := sql.Open("postgres", readConn)
+		if err != nil {
+			log.Printf("Warning: failed to open read replica DB (%v), using primary DB for reads\n", err)
+		} else {
+			rdb.SetMaxOpenConns(50)
+			rdb.SetMaxIdleConns(20)
+			rdb.SetConnMaxLifetime(5 * time.Minute)
+			rdb.SetConnMaxIdleTime(2 * time.Minute)
+			rCtx, rCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if pingErr := rdb.PingContext(rCtx); pingErr != nil {
+				log.Printf("Warning: failed to ping read replica DB (%v), using primary DB for reads\n", pingErr)
+				_ = rdb.Close()
+			} else {
+				ReadDB = rdb
+				log.Println("Connected to PostgreSQL read replica successfully")
+			}
+			rCancel()
+		}
+	}
+
 	log.Println("Connected to PostgreSQL database successfully")
 	return db, nil
 }

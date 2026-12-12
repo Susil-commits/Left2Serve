@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
 export interface SafeUser {
   id: number;
@@ -45,7 +45,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
-  const setStoredToken = (tok: string | null) => {
+  const setStoredToken = useCallback((tok: string | null) => {
     setToken(tok);
     if (typeof window !== 'undefined') {
       if (tok) {
@@ -56,9 +56,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         document.cookie = 'left2serve_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
       }
     }
-  };
+  }, []);
 
-  const fetchProfile = async (authToken: string) => {
+  const fetchProfile = useCallback(async (authToken: string) => {
     try {
       const res = await fetch(`${API_BASE}/api/auth/me`, {
         headers: {
@@ -78,17 +78,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [setStoredToken]);
 
   useEffect(() => {
-    const savedToken = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-    if (savedToken) {
-      setToken(savedToken);
-      fetchProfile(savedToken);
-    } else {
-      setLoading(false);
-    }
-  }, []);
+    let mounted = true;
+    const hydrate = async () => {
+      const savedToken = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+      if (!mounted) return;
+      if (savedToken) {
+        setToken(savedToken);
+        await fetchProfile(savedToken);
+      } else {
+        setLoading(false);
+      }
+    };
+    void hydrate();
+    return () => {
+      mounted = false;
+    };
+  }, [fetchProfile]);
 
   const login = async (email: string, password: string, otp?: string) => {
     try {
@@ -183,4 +191,3 @@ export function useAuth() {
   }
   return context;
 }
-

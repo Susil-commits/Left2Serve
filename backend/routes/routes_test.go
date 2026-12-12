@@ -95,6 +95,26 @@ func TestRoutes(t *testing.T) {
 		}
 	})
 
+	t.Run("Liveness check endpoint", func(t *testing.T) {
+		req, _ := http.NewRequest(http.MethodGet, "/api/health/live", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("Expected status 200, got %d", w.Code)
+		}
+	})
+
+	t.Run("Readiness check returns 503 when DB is nil", func(t *testing.T) {
+		req, _ := http.NewRequest(http.MethodGet, "/api/health/ready", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("Expected status 503, got %d", w.Code)
+		}
+	})
+
 	t.Run("Metrics Prometheus endpoint", func(t *testing.T) {
 		req, _ := http.NewRequest(http.MethodGet, "/metrics", nil)
 		w := httptest.NewRecorder()
@@ -107,6 +127,29 @@ func TestRoutes(t *testing.T) {
 		body := w.Body.String()
 		if len(body) == 0 {
 			t.Error("Expected non-empty Prometheus metrics output")
+		}
+	})
+
+	t.Run("Metrics endpoint enforces bearer token when configured", func(t *testing.T) {
+		protectedCfg := &config.Config{
+			JWTSecret:    "super-secret-key-16-bytes-long",
+			MetricsToken: "prom-secret-token",
+		}
+		pr := SetupRouter(protectedCfg)
+
+		reqUnauth, _ := http.NewRequest(http.MethodGet, "/metrics", nil)
+		wUnauth := httptest.NewRecorder()
+		pr.ServeHTTP(wUnauth, reqUnauth)
+		if wUnauth.Code != http.StatusUnauthorized {
+			t.Fatalf("Expected 401 without token, got %d", wUnauth.Code)
+		}
+
+		reqAuth, _ := http.NewRequest(http.MethodGet, "/metrics", nil)
+		reqAuth.Header.Set("Authorization", "Bearer prom-secret-token")
+		wAuth := httptest.NewRecorder()
+		pr.ServeHTTP(wAuth, reqAuth)
+		if wAuth.Code != http.StatusOK {
+			t.Fatalf("Expected 200 with valid bearer token, got %d", wAuth.Code)
 		}
 	})
 

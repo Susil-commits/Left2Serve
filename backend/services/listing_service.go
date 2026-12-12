@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 
 	"left2serve/backend/database"
@@ -14,6 +15,21 @@ import (
 	"left2serve/backend/sockets"
 	"left2serve/backend/utils"
 )
+
+var nonAlnumRegex = regexp.MustCompile(`[^a-zA-Z0-9]+`)
+
+// BuildPrefixTSQuery sanitizes free-text user search input into a safe PostgreSQL tsquery string.
+func BuildPrefixTSQuery(input string) string {
+	words := strings.Fields(input)
+	tokens := make([]string, 0, len(words))
+	for _, w := range words {
+		cleaned := nonAlnumRegex.ReplaceAllString(w, "")
+		if cleaned != "" {
+			tokens = append(tokens, cleaned+":*")
+		}
+	}
+	return strings.Join(tokens, " & ")
+}
 
 type ListingService struct{}
 
@@ -32,7 +48,9 @@ func (s *ListingService) GetAllListings(ctx context.Context, opts *models.Listin
 	}
 
 	selectCols := fmt.Sprintf(`fl.*, u.name as donor_name, u.organization as donor_org, GREATEST(%s, 0) AS remaining`, database.RemainingSQL)
-	hasGeo := opts.Lat != nil && opts.Lng != nil
+	hasGeo := opts.Lat != nil && opts.Lng != nil &&
+		!math.IsNaN(*opts.Lat) && !math.IsInf(*opts.Lat, 0) &&
+		!math.IsNaN(*opts.Lng) && !math.IsInf(*opts.Lng, 0)
 
 	if hasGeo {
 		geoDist := fmt.Sprintf(`( 6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians(%f)) * cos(radians(fl.latitude)) * cos(radians(fl.longitude) - radians(%f)) + sin(radians(%f)) * sin(radians(fl.latitude))))) ) AS distance_km`,
@@ -104,12 +122,7 @@ func (s *ListingService) GetAllListings(ctx context.Context, opts *models.Listin
 	}
 
 	if opts.Search != "" {
-		words := strings.Fields(opts.Search)
-		if len(words) > 0 {
-			for i, w := range words {
-				words[i] = w + ":*"
-			}
-			tsQuery := strings.Join(words, " & ")
+		if tsQuery := BuildPrefixTSQuery(opts.Search); tsQuery != "" {
 			vectorSQL := "to_tsvector('english', fl.title || ' ' || COALESCE(fl.description, '') || ' ' || fl.category)"
 			conditions = append(conditions, fmt.Sprintf("%s @@ to_tsquery('english', $%d)", vectorSQL, argIdx))
 			args = append(args, tsQuery)
@@ -123,10 +136,12 @@ func (s *ListingService) GetAllListings(ctx context.Context, opts *models.Listin
 		whereClause = " AND " + strings.Join(conditions, " AND ")
 	}
 
+	readDB := database.GetReadDB()
+
 	// Count query
 	countQuery := fmt.Sprintf("SELECT COUNT(*) %s %s", countBaseQuery, whereClause)
 	var total int
-	err := database.DB.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total)
+	err := readDB.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +157,7 @@ func (s *ListingService) GetAllListings(ctx context.Context, opts *models.Listin
 	finalQuery := fmt.Sprintf("SELECT %s %s %s ORDER BY %s LIMIT %d OFFSET %d",
 		selectCols, baseQuery, whereClause, orderBy, limit, offset)
 
-	rows, err := database.DB.QueryContext(ctx, finalQuery, args...)
+	rows, err := readDB.QueryContext(ctx, finalQuery, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -599,15 +614,16 @@ func (s *ListingService) GetTemplates(ctx context.Context, userID int) ([]models
 
 func (s *ListingService) GetStats(ctx context.Context) (map[string]any, error) {
 	var activeListings, totalDonors, totalReceivers, mealsSaved int
+	readDB := database.GetReadDB()
 
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM food_listings WHERE status = 'available'").Scan(&activeListings)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE role = 'donor'").Scan(&totalDonors)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE role IN ('ngo','volunteer')").Scan(&totalReceivers)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COALESCE(SUM(quantity), 0) FROM reservations WHERE status = 'collected'").Scan(&mealsSaved)
+	_ = readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM food_listings WHERE status = 'available'").Scan(&activeListings)
+	_ = readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE role = 'donor'").Scan(&totalDonors)
+	_ = readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE role IN ('ngo','volunteer')").Scan(&totalReceivers)
+	_ = readDB.QueryRowContext(ctx, "SELECT COALESCE(SUM(quantity), 0) FROM reservations WHERE status = 'collected'").Scan(&mealsSaved)
 
 	return map[string]any{
 		"activeListings": activeListings,
-		"totalDonors":   totalDonors,
+		"totalDonors":    totalDonors,
 		"totalReceivers": totalReceivers,
 		"mealsSaved":     mealsSaved,
 	}, nil
@@ -615,11 +631,12 @@ func (s *ListingService) GetStats(ctx context.Context) (map[string]any, error) {
 
 func (s *ListingService) GetImpactStats(ctx context.Context) (map[string]any, error) {
 	var meals, totalListings, totalDonors, totalReceivers int
+	readDB := database.GetReadDB()
 
-	_ = database.DB.QueryRowContext(ctx, "SELECT COALESCE(SUM(quantity), 0) FROM reservations WHERE status = 'collected'").Scan(&meals)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM food_listings").Scan(&totalListings)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE role = 'donor'").Scan(&totalDonors)
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE role IN ('ngo','volunteer')").Scan(&totalReceivers)
+	_ = readDB.QueryRowContext(ctx, "SELECT COALESCE(SUM(quantity), 0) FROM reservations WHERE status = 'collected'").Scan(&meals)
+	_ = readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM food_listings").Scan(&totalListings)
+	_ = readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE role = 'donor'").Scan(&totalDonors)
+	_ = readDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE role IN ('ngo','volunteer')").Scan(&totalReceivers)
 
 	co2Kg := int(math.Round(float64(meals) * 2.5))
 	trees := math.Round((float64(co2Kg)/21.0)*10.0) / 10.0

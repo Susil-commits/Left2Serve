@@ -131,22 +131,62 @@ func (s *PaymentService) CreateOrder(ctx context.Context, userID int, req *model
 	}
 
 	var resID int
-	err = database.DB.QueryRowContext(ctx, `
-		INSERT INTO reservations (food_listing_id, user_id, quantity, pickup_time, notes, payment_method, payment_status, amount, razorpay_order_id) 
-		VALUES ($1, $2, $3, $4, $5, 'razorpay', 'pending', $6, $7) 
-		RETURNING id`,
-		req.FoodListingID, userID, req.Quantity, req.PickupTime, req.Notes, amountRupees, orderData.ID,
-	).Scan(&resID)
+	var res models.Reservation
+
+	err = database.WithTransaction(ctx, func(tx *sql.Tx) error {
+		var lockedStatus string
+		var lockedExpiry time.Time
+		var lockedUnit string
+		err := tx.QueryRowContext(ctx, "SELECT status, expiry_date, unit FROM food_listings WHERE id = $1 FOR UPDATE", req.FoodListingID).Scan(
+			&lockedStatus, &lockedExpiry, &lockedUnit,
+		)
+		if err != nil {
+			if err == sql.ErrNoRows {
+				return utils.NotFound("Listing not found")
+			}
+			return err
+		}
+		if lockedStatus != "available" {
+			return utils.BadRequest("Listing is no longer available")
+		}
+		if lockedExpiry.Before(time.Now()) {
+			return utils.BadRequest("This listing has expired")
+		}
+
+		avail, err := database.GetAvailabilityTx(ctx, tx, req.FoodListingID)
+		if err != nil {
+			return err
+		}
+		if req.Quantity > avail.Remaining {
+			return utils.BadRequest(fmt.Sprintf("Only %d %s available", avail.Remaining, lockedUnit))
+		}
+
+		var dupID int
+		if err := tx.QueryRowContext(ctx, "SELECT id FROM reservations WHERE food_listing_id = $1 AND user_id = $2 AND status IN ('pending','approved')", req.FoodListingID, userID).Scan(&dupID); err == nil {
+			return utils.Conflict("You already have an active reservation for this listing")
+		}
+
+		err = tx.QueryRowContext(ctx, `
+			INSERT INTO reservations (food_listing_id, user_id, quantity, pickup_time, notes, payment_method, payment_status, amount, razorpay_order_id) 
+			VALUES ($1, $2, $3, $4, $5, 'razorpay', 'pending', $6, $7) 
+			RETURNING id`,
+			req.FoodListingID, userID, req.Quantity, req.PickupTime, req.Notes, amountRupees, orderData.ID,
+		).Scan(&resID)
+		if err != nil {
+			return err
+		}
+
+		if err := database.RecomputeListingStatusTx(ctx, tx, req.FoodListingID); err != nil {
+			return err
+		}
+
+		return tx.QueryRowContext(ctx, "SELECT id, food_listing_id, user_id, quantity, status, payment_method, payment_status, amount, razorpay_order_id, created_at FROM reservations WHERE id = $1", resID).Scan(
+			&res.ID, &res.FoodListingID, &res.UserID, &res.Quantity, &res.Status, &res.PaymentMethod, &res.PaymentStatus, &res.Amount, &res.RazorpayOrderID, &res.CreatedAt,
+		)
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	_ = database.RecomputeListingStatus(ctx, req.FoodListingID)
-
-	var res models.Reservation
-	_ = database.DB.QueryRowContext(ctx, "SELECT id, food_listing_id, user_id, quantity, status, payment_method, payment_status, amount, razorpay_order_id, created_at FROM reservations WHERE id = $1", resID).Scan(
-		&res.ID, &res.FoodListingID, &res.UserID, &res.Quantity, &res.Status, &res.PaymentMethod, &res.PaymentStatus, &res.Amount, &res.RazorpayOrderID, &res.CreatedAt,
-	)
 
 	var reserverName, reserverEmail, reserverPhone string
 	_ = database.DB.QueryRowContext(ctx, "SELECT name, email, COALESCE(phone, '') FROM users WHERE id = $1", userID).Scan(&reserverName, &reserverEmail, &reserverPhone)

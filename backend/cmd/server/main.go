@@ -31,6 +31,8 @@ func main() {
 		log.Fatalf("Fatal: Configuration error: %v\n", err)
 	}
 
+	utils.InitLogger(cfg)
+
 	if cfg.IsProduction {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -41,6 +43,9 @@ func main() {
 		log.Fatalf("Fatal: Database connection failed: %v\n", err)
 	}
 	defer func() {
+		if database.ReadDB != nil && database.ReadDB != db {
+			_ = database.ReadDB.Close()
+		}
 		if err := db.Close(); err != nil {
 			log.Printf("Error closing database connection: %v\n", err)
 		}
