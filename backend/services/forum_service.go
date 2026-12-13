@@ -140,6 +140,7 @@ func (s *ForumService) CreatePost(ctx context.Context, categoryID, userID int, r
 		&post.ID, &post.CategoryID, &post.UserID, &post.Title, &post.Content, &post.CreatedAt,
 	)
 
+	utils.InvalidateCachePrefix("__gin__/api/forum/categories")
 	return &post, nil
 }
 
@@ -256,6 +257,7 @@ func (s *ForumService) CreateReply(ctx context.Context, postID, userID int, role
 		r.AuthorRole = &authorRole.String
 	}
 
+	utils.InvalidateCachePrefix("__gin__/api/forum/categories")
 	return &r, nil
 }
 
@@ -294,6 +296,7 @@ func (s *ForumService) UpdateReply(ctx context.Context, replyID, userID int, rol
 		r.AuthorRole = &authorRole.String
 	}
 
+	utils.InvalidateCachePrefix("__gin__/api/forum/categories")
 	return &r, nil
 }
 
@@ -312,6 +315,9 @@ func (s *ForumService) DeleteReply(ctx context.Context, replyID, userID int, rol
 	}
 
 	_, err = database.DB.ExecContext(ctx, "DELETE FROM forum_replies WHERE id = $1", replyID)
+	if err == nil {
+		utils.InvalidateCachePrefix("__gin__/api/forum/categories")
+	}
 	return err
 }
 
@@ -369,6 +375,7 @@ func (s *ForumService) UpdatePost(ctx context.Context, postID, userID int, role 
 		p.AuthorRole = &authorRole.String
 	}
 
+	utils.InvalidateCachePrefix("__gin__/api/forum/categories")
 	return &p, nil
 }
 
@@ -387,5 +394,8 @@ func (s *ForumService) DeletePost(ctx context.Context, postID, userID int, role 
 	}
 
 	_, err = database.DB.ExecContext(ctx, "DELETE FROM forum_posts WHERE id = $1", postID)
+	if err == nil {
+		utils.InvalidateCachePrefix("__gin__/api/forum/categories")
+	}
 	return err
 }

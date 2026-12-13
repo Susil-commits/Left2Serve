@@ -70,7 +70,9 @@ func (s *ListingService) GetAllListings(ctx context.Context, opts *models.Listin
 	selectCols := fmt.Sprintf(`%s, u.name as donor_name, u.organization as donor_org, GREATEST(%s, 0) AS remaining`, listingBaseCols, database.RemainingSQL)
 	hasGeo := opts.Lat != nil && opts.Lng != nil &&
 		!math.IsNaN(*opts.Lat) && !math.IsInf(*opts.Lat, 0) &&
-		!math.IsNaN(*opts.Lng) && !math.IsInf(*opts.Lng, 0)
+		!math.IsNaN(*opts.Lng) && !math.IsInf(*opts.Lng, 0) &&
+		*opts.Lat >= -90 && *opts.Lat <= 90 &&
+		*opts.Lng >= -180 && *opts.Lng <= 180
 
 	if hasGeo {
 		geoDist := fmt.Sprintf(`( 6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians(%f)) * cos(radians(fl.latitude)) * cos(radians(fl.longitude) - radians(%f)) + sin(radians(%f)) * sin(radians(fl.latitude))))) ) AS distance_km`,

@@ -3,9 +3,10 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChevronDown, LayoutDashboard, LogOut, Menu, Plus, Settings, X } from 'lucide-react';
+import { ChevronDown, LayoutDashboard, LogOut, Menu, Plus, Settings, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { PushOptIn } from '@/components/PushOptIn';
+import { NotificationBell } from '@/components/NotificationBell';
 
 export function Navbar() {
   const { user, logout, loading } = useAuth();
@@ -64,16 +65,19 @@ export function Navbar() {
             >
               Map View
             </a>
-            <a
-              href={`${spaUrl}/forum`}
-              className="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-stone-100 transition-colors"
-            >
+            <Link href="/forum" className={navLinkClass('/forum')}>
               Forum
-            </a>
+            </Link>
+            {user?.role === 'admin' && (
+              <Link href="/admin" className={navLinkClass('/admin')}>
+                Admin
+              </Link>
+            )}
           </nav>
         </div>
 
         <div className="flex items-center gap-2.5">
+          <NotificationBell />
           <PushOptIn />
 
           {loading ? (
@@ -120,14 +124,25 @@ export function Navbar() {
                     <span>{user.role === 'donor' ? 'Donor Dispatch' : 'Pickups & QR Passes'}</span>
                   </Link>
 
-                  <Link
-                    href="/settings"
-                    className="flex items-center gap-2 px-3.5 py-2 text-slate-700 hover:bg-stone-50 font-medium"
-                    onClick={() => setDropdownOpen(false)}
-                  >
-                    <Settings className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Account &amp; 2FA Settings</span>
-                  </Link>
+                  {user.role === 'admin' ? (
+                    <Link
+                      href="/admin"
+                      className="flex items-center gap-2 px-3.5 py-2 text-purple-700 hover:bg-purple-50 font-semibold"
+                      onClick={() => setDropdownOpen(false)}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Admin Operations Console</span>
+                    </Link>
+                  ) : (
+                    <Link
+                      href="/settings"
+                      className="flex items-center gap-2 px-3.5 py-2 text-slate-700 hover:bg-stone-50 font-medium"
+                      onClick={() => setDropdownOpen(false)}
+                    >
+                      <Settings className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Account &amp; 2FA Settings</span>
+                    </Link>
+                  )}
 
                   <a
                     href={`${spaUrl}/dashboard`}
@@ -215,9 +230,14 @@ export function Navbar() {
           <a href={`${spaUrl}/browse`} className="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-stone-100">
             Map View
           </a>
-          <a href={`${spaUrl}/forum`} className="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-stone-100">
+          <Link href="/forum" onClick={() => setMobileOpen(false)} className="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-stone-100">
             Community Forum
-          </a>
+          </Link>
+          {user?.role === 'admin' && (
+            <Link href="/admin" onClick={() => setMobileOpen(false)} className="block px-3 py-2 rounded-lg text-sm font-medium text-purple-700 hover:bg-purple-50">
+              Admin Console
+            </Link>
+          )}
           {!user && (
             <div className="pt-2 border-t border-stone-100 flex gap-2">
               <Link href="/login" onClick={() => setMobileOpen(false)} className="flex-1 text-center py-2 rounded-lg border border-stone-200 text-sm font-medium text-slate-700">

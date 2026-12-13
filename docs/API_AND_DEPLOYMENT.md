@@ -17,6 +17,7 @@ This guide covers environment configuration, cluster deployment via Docker Compo
 | `DB_SSL` | No | Set `1` or `true` for TLS (`sslmode=require`) |
 | `REDIS_URL` | Recommended | Redis DSN enabling distributed caching, rate limiting, WebSocket Pub/Sub, and Redis Streams worker queue |
 | `CLIENT_URL` | No | Comma-separated allowed CORS & WebSocket origins |
+| `TRUSTED_PROXIES` | No | Comma-separated trusted proxy CIDRs for `X-Forwarded-For` parsing (defaults to loopback & RFC 1918 subnets) |
 | `METRICS_TOKEN` | Recommended | Bearer token protecting `GET /metrics` in production |
 | `GEMINI_API_KEY` | Optional | Enables AI listing descriptions (`/api/ai/describe`) and photo vision scan (`/api/listings/analyze-image`) |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Optional | Enables Razorpay order creation & HMAC payment verification |
@@ -50,8 +51,8 @@ When running the full stack via `docker compose up --build`, NGINX exposes a uni
 | Path Pattern | Upstream | Service |
 | :--- | :--- | :--- |
 | `^/(api\|socket\.io\|metrics\|uploads\|trpc)` | `backend:5000` | Go API & Socket.IO v4 (WebSocket upgrade enabled) |
-| `^/(_next\|listings\|impact\|donor\|reservations\|watchlists\|settings\|login\|register)` & `=` `/` | `frontend-next:3000` | Next.js App Router SSR/ISR |
-| `/` (fallback) | `frontend:80` | Legacy Vite React SPA (Map `/browse`, `/dashboard`, `/food/:id`, `/forum`, `/admin/dashboard`) |
+| `^/(_next\|listings\|impact\|donor\|reservations\|watchlists\|settings\|forum\|admin\|login\|register)` & `=` `/` | `frontend-next:3000` | Next.js App Router SSR/ISR |
+| `/` (fallback) | `frontend:80` | Legacy Vite React SPA (Map `/browse`, `/dashboard`, `/food/:id`) |
 
 ---
 

@@ -27,6 +27,8 @@ func InitReservationService(cfg *config.Config) {
 
 func (s *ReservationService) CreateReservation(ctx context.Context, userID int, req *models.CreateReservationRequest) (*models.Reservation, error) {
 	var reservation models.Reservation
+	var donorUserID int
+	var listingTitle, listingUnit, reserverName string
 
 	err := database.WithTransaction(ctx, func(tx *sql.Tx) error {
 		var listing models.FoodListing
@@ -102,28 +104,32 @@ func (s *ReservationService) CreateReservation(ctx context.Context, userID int, 
 			return err
 		}
 
-		var reserverName string
 		_ = tx.QueryRowContext(ctx, "SELECT name FROM users WHERE id = $1", userID).Scan(&reserverName)
-
-		_ = GlobalNotificationService.CreateNotification(
-			ctx,
-			listing.UserID,
-			"reservation_new",
-			"New reservation request",
-			fmt.Sprintf("%s requested %d %s of \"%s\"", reserverName, req.Quantity, listing.Unit, listing.Title),
-			map[string]any{
-				"reservationId": resID,
-				"listingId":     req.FoodListingID,
-				"reserverName":  reserverName,
-			},
-		)
-
+		donorUserID = listing.UserID
+		listingTitle = listing.Title
+		listingUnit = listing.Unit
 		return nil
 	})
 
 	if err != nil {
 		return nil, err
 	}
+
+	utils.InvalidateCachePrefix("__gin__/api/listings")
+	utils.CacheDel("admin:stats:v1")
+
+	_ = GlobalNotificationService.CreateNotification(
+		ctx,
+		donorUserID,
+		"reservation_new",
+		"New reservation request",
+		fmt.Sprintf("%s requested %d %s of \"%s\"", reserverName, req.Quantity, listingUnit, listingTitle),
+		map[string]any{
+			"reservationId": reservation.ID,
+			"listingId":     req.FoodListingID,
+			"reserverName":  reserverName,
+		},
+	)
 
 	return &reservation, nil
 }
@@ -334,6 +340,9 @@ func (s *ReservationService) VerifyQR(ctx context.Context, tokenString string, u
 		return nil, err
 	}
 
+	utils.InvalidateCachePrefix("__gin__/api/listings")
+	utils.CacheDel("admin:stats:v1")
+
 	_ = GlobalNotificationService.CreateNotification(
 		ctx,
 		res.UserID,
@@ -395,7 +404,7 @@ func (s *ReservationService) UpdateReservationStatus(ctx context.Context, reserv
 		}
 
 		allowed := false
-		if isOwner && (status == "approved" || status == "collected") {
+		if isOwner && (status == "approved" || status == "collected" || status == "cancelled") {
 			allowed = true
 		}
 		if isReserver && status == "cancelled" {
@@ -429,6 +438,9 @@ func (s *ReservationService) UpdateReservationStatus(ctx context.Context, reserv
 	if err != nil {
 		return nil, err
 	}
+
+	utils.InvalidateCachePrefix("__gin__/api/listings")
+	utils.CacheDel("admin:stats:v1")
 
 	var reserverName, reserverEmail string
 	_ = database.DB.QueryRowContext(ctx, "SELECT name, email FROM users WHERE id = $1", res.UserID).Scan(&reserverName, &reserverEmail)

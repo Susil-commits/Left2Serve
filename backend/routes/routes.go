@@ -33,6 +33,11 @@ func metricsAuthMiddleware(cfg *config.Config) gin.HandlerFunc {
 
 func SetupRouter(cfg *config.Config) *gin.Engine {
 	r := gin.New()
+	if cfg != nil && len(cfg.TrustedProxies) > 0 {
+		_ = r.SetTrustedProxies(cfg.TrustedProxies)
+	} else {
+		_ = r.SetTrustedProxies([]string{"127.0.0.1/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"})
+	}
 
 	// Structured logging (or Gin default if logger uninitialized) and recovery
 	if utils.Logger != nil {
@@ -176,6 +181,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	chat := api.Group("/chat")
 	{
 		chat.GET("/:reservationId", middleware.AuthMiddleware(cfg), controllers.GlobalChatController.GetMessages)
+		chat.POST("/:reservationId", middleware.AuthMiddleware(cfg), controllers.GlobalChatController.SendMessage)
 	}
 
 	// --- Watchlists Routes ---

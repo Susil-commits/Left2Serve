@@ -114,9 +114,11 @@ flowchart LR
         Landing["/ (Editorial Hero & Live Telemetry)"]
         FoodFeed["/listings (Search, Sort, Geo, Dietary & Keyset Cursor Feed)"]
         FoodDetail["/listings/[id] (Dynamic OG SEO + Direct Reserve)"]
-        ReservationsPage["/reservations (NGO/Volunteer QR Passes & Donor Dispatch + QR Verification)"]
+        ReservationsPage["/reservations (QR Passes, Coordination Chat, Peer Reviews & Donor Dispatch)"]
         WatchlistsPage["/watchlists (NGO/Volunteer Proximity Keyword Watchlists)"]
         SettingsPage["/settings (Profile, Password Rotation & TOTP 2FA)"]
+        ForumPage["/forum (Role-Aware Community Channels & Threads)"]
+        AdminPage["/admin (Operations Console, Trends, User/Order Moderation & Audit Log)"]
         DonorPortal["/donor/create (Cloudinary Upload + AI Vision + Safety Attestation)"]
         ImpactPage["/impact (Live Carbon & Water Footprint)"]
         AuthPages["/login & /register (JWT + 2FA + Role Onboarding)"]
@@ -124,12 +126,10 @@ flowchart LR
 
     subgraph ViteLegacy["📦 Legacy Frontend (Vite + React SPA - :3000)"]
         MapDash["/browse (Leaflet Clustering & Map)"]
-        ChatRealtime["/food/:id & /dashboard (Socket.IO Chat & QR Scanner)"]
-        AdminConsole["/admin/dashboard (Role Management & Audit)"]
-        ForumBoard["/forum (Community Discussions)"]
+        LegacySpa["/food/:id & /dashboard (Legacy Fallback Views)"]
     end
 
-    Nginx -->|"^/(_next|listings|impact|donor|reservations|watchlists|settings|login|register) and ="| NextSSR
+    Nginx -->|"^/(_next|listings|impact|donor|reservations|watchlists|settings|forum|admin|login|register) and ="| NextSSR
     Nginx -->|"^/(api|socket.io|metrics|uploads|trpc)"| BackendAPI["🚀 Left2Serve Go API (:5000)"]
     Nginx -->|"All remaining interactive routes"| ViteLegacy
 ```
@@ -406,3 +406,6 @@ erDiagram
 - **Generic Internal Error Masking (`backend/utils/errors.go`)**: `RespondWithError` logs non-`AppError` failures server-side with `req_id` and returns `"Internal server error"` to clients.
 - **Email HTML Escaping (`backend/services/email_service.go`)**: Transactional templates escape interpolated fields with `html.EscapeString`.
 - **Browser & WebSocket Protections (`backend/middleware/ratelimit.go`, `backend/sockets/socket.go`)**: Sets `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`, and conditional `Strict-Transport-Security`; Socket.IO enforces a 64 KB frame limit and a per-client sliding-window throttle (20 messages / 10s).
+- **Proxy Spoofing Protection (`backend/config/config.go`, `backend/routes/routes.go`)**: Restricts Gin `SetTrustedProxies` via `TRUSTED_PROXIES` (defaulting to loopback and RFC 1918 proxy subnets) so forged `X-Forwarded-For` headers cannot bypass rate limiters.
+- **CSV Formula Injection Neutralization (`backend/services/admin_service.go`)**: `sanitizeCSVCell` escapes leading `=`, `+`, `-`, `@`, `\t`, and `\r` characters across all exported CSV columns.
+- **Admin Audit & Session Integrity (`backend/controllers/admin_controller.go`, `backend/controllers/auth_controller.go`)**: Logs both `admin_login_failed` and `admin_login_success` events, and hydrates `GET /api/auth/me` cleanly for admin tokens (`role=admin, id=0`).

@@ -308,6 +308,9 @@ func (s *AdminService) DeleteListing(ctx context.Context, id int, ip string) err
 	if err != nil {
 		return err
 	}
+	utils.InvalidateCachePrefix("__gin__/api/listings")
+	utils.InvalidateCachePrefix("__gin__/api/listings")
+	utils.CacheDel("admin:stats:v1")
 
 	_ = GlobalNotificationService.CreateNotification(
 		ctx,
@@ -373,6 +376,7 @@ func (s *AdminService) UpdateOrder(ctx context.Context, id int, status, ip strin
 		return err
 	}
 
+	utils.InvalidateCachePrefix("__gin__/api/listings")
 	utils.CacheDel("admin:stats:v1")
 
 	ctxData := map[string]any{"reservationId": id, "listingId": foodListingID}
@@ -447,6 +451,7 @@ func (s *AdminService) UpdateUser(ctx context.Context, id int, req *models.Admin
 		return nil, err
 	}
 	middleware.InvalidateUserAuthCache(id)
+	utils.InvalidateCachePrefix("__gin__/api/listings")
 	utils.CacheDel("admin:stats:v1")
 
 	utils.Audit(ctx, utils.AuditOptions{
@@ -480,6 +485,7 @@ func (s *AdminService) DeleteUser(ctx context.Context, id int, ip string) error 
 		return err
 	}
 	middleware.InvalidateUserAuthCache(id)
+	utils.InvalidateCachePrefix("__gin__/api/listings")
 	utils.CacheDel("admin:stats:v1")
 
 	utils.Audit(ctx, utils.AuditOptions{
@@ -666,6 +672,17 @@ func (s *AdminService) GetAuditLog(ctx context.Context, limit int) ([]models.Aud
 	return logs, nil
 }
 
+func sanitizeCSVCell(val string) string {
+	if val == "" {
+		return val
+	}
+	switch val[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + val
+	}
+	return val
+}
+
 func (s *AdminService) GetExportData(ctx context.Context, exportType, ip string) (string, error) {
 	if exportType != "users" && exportType != "listings" && exportType != "reservations" {
 		return "", utils.BadRequest("Invalid export type. Must be users, listings, or reservations.")
@@ -690,7 +707,14 @@ func (s *AdminService) GetExportData(ctx context.Context, exportType, ip string)
 			var createdAt time.Time
 			_ = rows.Scan(&id, &name, &email, &role, &phone, &org, &isActive, &createdAt)
 			_ = writer.Write([]string{
-				fmt.Sprintf("%d", id), name, email, role, phone.String, org.String, fmt.Sprintf("%v", isActive), createdAt.Format(time.RFC3339),
+				fmt.Sprintf("%d", id),
+				sanitizeCSVCell(name),
+				sanitizeCSVCell(email),
+				sanitizeCSVCell(role),
+				sanitizeCSVCell(phone.String),
+				sanitizeCSVCell(org.String),
+				fmt.Sprintf("%v", isActive),
+				createdAt.Format(time.RFC3339),
 			})
 		}
 	} else if exportType == "listings" {
@@ -707,7 +731,13 @@ func (s *AdminService) GetExportData(ctx context.Context, exportType, ip string)
 			var createdAt time.Time
 			_ = rows.Scan(&id, &userID, &title, &category, &qty, &status, &createdAt)
 			_ = writer.Write([]string{
-				fmt.Sprintf("%d", id), fmt.Sprintf("%d", userID), title, category, fmt.Sprintf("%d", qty), status, createdAt.Format(time.RFC3339),
+				fmt.Sprintf("%d", id),
+				fmt.Sprintf("%d", userID),
+				sanitizeCSVCell(title),
+				sanitizeCSVCell(category),
+				fmt.Sprintf("%d", qty),
+				sanitizeCSVCell(status),
+				createdAt.Format(time.RFC3339),
 			})
 		}
 	} else if exportType == "reservations" {
@@ -725,7 +755,14 @@ func (s *AdminService) GetExportData(ctx context.Context, exportType, ip string)
 			var createdAt time.Time
 			_ = rows.Scan(&id, &listingID, &userID, &qty, &status, &method, &amount, &createdAt)
 			_ = writer.Write([]string{
-				fmt.Sprintf("%d", id), fmt.Sprintf("%d", listingID), fmt.Sprintf("%d", userID), fmt.Sprintf("%d", qty), status, method, fmt.Sprintf("%.2f", amount), createdAt.Format(time.RFC3339),
+				fmt.Sprintf("%d", id),
+				fmt.Sprintf("%d", listingID),
+				fmt.Sprintf("%d", userID),
+				fmt.Sprintf("%d", qty),
+				sanitizeCSVCell(status),
+				sanitizeCSVCell(method),
+				fmt.Sprintf("%.2f", amount),
+				createdAt.Format(time.RFC3339),
 			})
 		}
 	}

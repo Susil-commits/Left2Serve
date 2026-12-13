@@ -40,6 +40,13 @@ func (ctl *AdminController) Login(c *gin.Context) {
 	// Constant-time comparison
 	match := subtle.ConstantTimeCompare([]byte(req.AdminCode), []byte(ctl.cfg.AdminCode)) == 1
 	if !match {
+		utils.Audit(c.Request.Context(), utils.AuditOptions{
+			ActorRole:  "anonymous",
+			Action:     "admin_login_failed",
+			TargetType: "admin_session",
+			Detail:     "invalid admin access code",
+			IP:         c.ClientIP(),
+		})
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid admin code"})
 		return
 	}
@@ -49,6 +56,14 @@ func (ctl *AdminController) Login(c *gin.Context) {
 		utils.RespondWithError(c, err)
 		return
 	}
+
+	utils.Audit(c.Request.Context(), utils.AuditOptions{
+		ActorRole:  "admin",
+		Action:     "admin_login_success",
+		TargetType: "admin_session",
+		Detail:     "admin session issued",
+		IP:         c.ClientIP(),
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"token": token,

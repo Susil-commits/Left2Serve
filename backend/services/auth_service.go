@@ -223,13 +223,13 @@ func (s *AuthService) GetMe(ctx context.Context, userID int) (*models.SafeUser, 
 	var rawBadges []byte
 
 	err := database.DB.QueryRowContext(ctx, `
-		SELECT id, name, email, role, phone, address, organization, avatar_url, 
+		SELECT id, name, email, role, phone, address, organization, is_active, avatar_url, 
 		       two_factor_enabled, badges, meals_saved, created_at
 		FROM users 
 		WHERE id = $1`, userID,
 	).Scan(
 		&user.ID, &user.Name, &user.Email, &user.Role, &user.Phone, &user.Address,
-		&user.Organization, &user.AvatarURL, &user.TwoFactorEnabled, &rawBadges, &user.MealsSaved, &user.CreatedAt,
+		&user.Organization, &user.IsActive, &user.AvatarURL, &user.TwoFactorEnabled, &rawBadges, &user.MealsSaved, &user.CreatedAt,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {

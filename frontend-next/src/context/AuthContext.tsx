@@ -34,6 +34,7 @@ interface AuthContextType {
   register: (payload: RegisterPayload) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
   refreshUser: () => Promise<void>;
+  setSession: (tok: string, nextUser: SafeUser) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -167,6 +168,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const setSession = useCallback((tok: string, nextUser: SafeUser) => {
+    setStoredToken(tok);
+    setUser(nextUser);
+    setLoading(false);
+  }, [setStoredToken]);
+
   return (
     <AuthContext.Provider
       value={{
@@ -177,6 +184,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         register,
         logout,
         refreshUser,
+        setSession,
       }}
     >
       {children}

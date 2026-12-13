@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -53,6 +54,17 @@ func (ctl *AuthController) Login(c *gin.Context) {
 
 func (ctl *AuthController) GetMe(c *gin.Context) {
 	userID := c.GetInt("userID")
+	if c.GetString("userRole") == "admin" && userID == 0 {
+		c.JSON(http.StatusOK, models.SafeUser{
+			ID:       0,
+			Name:     "Administrator",
+			Email:    "admin@left2serve.com",
+			Role:     "admin",
+			IsActive: true,
+			Badges:   json.RawMessage("[]"),
+		})
+		return
+	}
 	user, err := services.GlobalAuthService.GetMe(c.Request.Context(), userID)
 	if err != nil {
 		utils.RespondWithError(c, err)
