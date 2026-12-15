@@ -21,13 +21,15 @@ This guide covers environment configuration, cluster deployment via Docker Compo
 | `METRICS_TOKEN` | Recommended | Bearer token protecting `GET /metrics` in production |
 | `GEMINI_API_KEY` | Optional | Enables AI listing descriptions (`/api/ai/describe`) and photo vision scan (`/api/listings/analyze-image`) |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Optional | Enables Razorpay order creation & HMAC payment verification |
+| `RAZORPAY_WEBHOOK_SECRET` | Optional | HMAC secret validating `POST /api/payments/webhook` events (falls back to `RAZORPAY_KEY_SECRET`) |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Optional | Web Push VAPID keys for browser push alerts |
 
 ### Next.js Frontend (`frontend-next/.env.local`)
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:5000` | Base URL for Go API requests |
+| `INTERNAL_API_URL` | Unset | Server-side SSR origin (e.g., `http://backend:5000` inside Docker) |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:5000` | Browser-side API origin (`""` for relative same-origin `/api` behind NGINX) |
 | `NEXT_PUBLIC_SPA_URL` | `http://localhost:3000` | Base URL for legacy Vite SPA routes |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | `""` | Browser Push API application server key |
 
@@ -51,8 +53,8 @@ When running the full stack via `docker compose up --build`, NGINX exposes a uni
 | Path Pattern | Upstream | Service |
 | :--- | :--- | :--- |
 | `^/(api\|socket\.io\|metrics\|uploads\|trpc)` | `backend:5000` | Go API & Socket.IO v4 (WebSocket upgrade enabled) |
-| `^/(_next\|listings\|impact\|donor\|reservations\|watchlists\|settings\|forum\|admin\|login\|register)` & `=` `/` | `frontend-next:3000` | Next.js App Router SSR/ISR |
-| `/` (fallback) | `frontend:80` | Legacy Vite React SPA (Map `/browse`, `/dashboard`, `/food/:id`) |
+| `^/(_next\|listings\|browse\|impact\|donor\|reservations\|watchlists\|settings\|forum\|admin\|login\|register)` & `=` `/` | `frontend-next:3000` | Next.js App Router SSR/ISR |
+| `/` (fallback) | `frontend:80` | Legacy Vite React SPA fallback |
 
 ---
 

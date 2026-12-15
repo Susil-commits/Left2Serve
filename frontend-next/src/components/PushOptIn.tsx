@@ -38,7 +38,7 @@ export function PushOptIn() {
   const handleToggle = async () => {
     if (status === 'busy') return;
     setStatus('busy');
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+    const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
 
     try {
       const reg = await navigator.serviceWorker.register('/sw.js');

@@ -9,6 +9,7 @@ import (
 const (
 	LockKeySweepExpired     int64 = 72001
 	LockKeyDailyMaintenance int64 = 72002
+	LockKeyReapUnpaid       int64 = 72003
 )
 
 // RunWithAdvisoryLock executes fn only if it can obtain a PostgreSQL transaction-level advisory lock.

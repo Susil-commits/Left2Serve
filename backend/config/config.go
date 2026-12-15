@@ -28,8 +28,9 @@ type Config struct {
 	CloudinaryAPIKey    string
 	CloudinaryAPISecret string
 	GeminiAPIKey        string
-	RazorpayKeyID       string
-	RazorpayKeySecret   string
+	RazorpayKeyID         string
+	RazorpayKeySecret     string
+	RazorpayWebhookSecret string
 	SendGridAPIKey      string
 	SMTPHost            string
 	SMTPPort            int
@@ -90,8 +91,9 @@ func LoadConfig() (*Config, error) {
 		CloudinaryAPIKey:    os.Getenv("CLOUDINARY_API_KEY"),
 		CloudinaryAPISecret: os.Getenv("CLOUDINARY_API_SECRET"),
 		GeminiAPIKey:        os.Getenv("GEMINI_API_KEY"),
-		RazorpayKeyID:       os.Getenv("RAZORPAY_KEY_ID"),
-		RazorpayKeySecret:   os.Getenv("RAZORPAY_KEY_SECRET"),
+		RazorpayKeyID:         os.Getenv("RAZORPAY_KEY_ID"),
+		RazorpayKeySecret:     os.Getenv("RAZORPAY_KEY_SECRET"),
+		RazorpayWebhookSecret: getEnv("RAZORPAY_WEBHOOK_SECRET", os.Getenv("RAZORPAY_KEY_SECRET")),
 		SendGridAPIKey:      os.Getenv("SENDGRID_API_KEY"),
 		SMTPHost:            getEnv("SMTP_HOST", "smtp.gmail.com"),
 		SMTPPort:            smtpPort,

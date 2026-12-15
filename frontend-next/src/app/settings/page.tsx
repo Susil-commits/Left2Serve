@@ -29,7 +29,7 @@ export default function SettingsPage() {
   const [tfaLoading, setTfaLoading] = useState(false);
 
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+  const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
 
   useEffect(() => {
     let active = true;

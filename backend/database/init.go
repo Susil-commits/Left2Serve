@@ -5,7 +5,15 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"sync/atomic"
 )
+
+var postgisEnabled atomic.Bool
+
+// IsPostGISEnabled reports whether PostGIS spatial indexing is active on the database.
+func IsPostGISEnabled() bool {
+	return postgisEnabled.Load()
+}
 
 func addColumnIfMissing(ctx context.Context, db *sql.DB, table, column, definition string) error {
 	var count int
@@ -280,6 +288,7 @@ func Initialize(ctx context.Context, db *sql.DB) error {
 				log.Println("PostGIS extension active - initializing spatial GiST indexes")
 				_, _ = db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_food_listings_geom ON food_listings USING GIST (ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography) WHERE latitude IS NOT NULL AND longitude IS NOT NULL")
 				_, _ = db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_watchlists_geom ON watchlists USING GIST (ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography)")
+				postgisEnabled.Store(true)
 			}
 		}
 	}

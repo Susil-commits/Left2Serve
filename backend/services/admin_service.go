@@ -63,7 +63,7 @@ func (s *AdminService) GetStats(ctx context.Context) (*models.AdminStats, error)
 	return &stats, nil
 }
 
-func (s *AdminService) GetUsers(ctx context.Context, page, limit int) (map[string]any, error) {
+func (s *AdminService) GetUsers(ctx context.Context, page, limit int, search ...string) (map[string]any, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -73,13 +73,33 @@ func (s *AdminService) GetUsers(ctx context.Context, page, limit int) (map[strin
 		limit = 100
 	}
 
+	term := ""
+	if len(search) > 0 {
+		term = strings.TrimSpace(search[0])
+	}
+
+	where := ""
+	args := make([]any, 0, 3)
+	countArgs := make([]any, 0, 1)
+	if term != "" {
+		like := "%" + term + "%"
+		where = "WHERE (name ILIKE $1 OR email ILIKE $1 OR COALESCE(organization, '') ILIKE $1)"
+		args = append(args, like)
+		countArgs = append(countArgs, like)
+	}
+
 	offset := (page - 1) * limit
-	rows, err := database.DB.QueryContext(ctx, `
+	limitIdx := len(args) + 1
+	offsetIdx := len(args) + 2
+	args = append(args, limit, offset)
+
+	query := fmt.Sprintf(`
 		SELECT id, name, email, role, phone, address, organization, is_active, created_at 
-		FROM users 
+		FROM users %s
 		ORDER BY created_at DESC 
-		LIMIT $1 OFFSET $2`, limit, offset,
-	)
+		LIMIT $%d OFFSET $%d`, where, limitIdx, offsetIdx)
+
+	rows, err := database.GetReadDB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +115,8 @@ func (s *AdminService) GetUsers(ctx context.Context, page, limit int) (map[strin
 	}
 
 	var total int
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&total)
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM users %s", where)
+	_ = database.GetReadDB().QueryRowContext(ctx, countQuery, countArgs...).Scan(&total)
 
 	totalPages := (total + limit - 1) / limit
 	if totalPages < 1 {
@@ -215,7 +236,7 @@ func (s *AdminService) GetOrders(ctx context.Context) ([]map[string]any, error) 
 	return orders, nil
 }
 
-func (s *AdminService) GetListings(ctx context.Context, page, limit int) (map[string]any, error) {
+func (s *AdminService) GetListings(ctx context.Context, page, limit int, search ...string) (map[string]any, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -225,17 +246,37 @@ func (s *AdminService) GetListings(ctx context.Context, page, limit int) (map[st
 		limit = 100
 	}
 
+	term := ""
+	if len(search) > 0 {
+		term = strings.TrimSpace(search[0])
+	}
+
+	where := ""
+	args := make([]any, 0, 3)
+	countArgs := make([]any, 0, 1)
+	if term != "" {
+		like := "%" + term + "%"
+		where = "WHERE (fl.title ILIKE $1 OR fl.category ILIKE $1 OR u.name ILIKE $1)"
+		args = append(args, like)
+		countArgs = append(countArgs, like)
+	}
+
 	offset := (page - 1) * limit
-	rows, err := database.DB.QueryContext(ctx, `
+	limitIdx := len(args) + 1
+	offsetIdx := len(args) + 2
+	args = append(args, limit, offset)
+
+	query := fmt.Sprintf(`
 		SELECT fl.id, fl.user_id, fl.title, fl.description, fl.category, fl.quantity, 
 		       fl.unit, fl.price, fl.expiry_date, fl.pickup_address, fl.image_urls, 
 		       fl.status, fl.created_at, u.name as donor_name, u.email as donor_email, 
 		       u.phone as donor_phone, u.organization as donor_org 
 		FROM food_listings fl 
-		JOIN users u ON fl.user_id = u.id 
+		JOIN users u ON fl.user_id = u.id %s
 		ORDER BY fl.created_at DESC 
-		LIMIT $1 OFFSET $2`, limit, offset,
-	)
+		LIMIT $%d OFFSET $%d`, where, limitIdx, offsetIdx)
+
+	rows, err := database.GetReadDB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +316,8 @@ func (s *AdminService) GetListings(ctx context.Context, page, limit int) (map[st
 	}
 
 	var total int
-	_ = database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM food_listings").Scan(&total)
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM food_listings fl JOIN users u ON fl.user_id = u.id %s", where)
+	_ = database.GetReadDB().QueryRowContext(ctx, countQuery, countArgs...).Scan(&total)
 
 	totalPages := (total + limit - 1) / limit
 	if totalPages < 1 {

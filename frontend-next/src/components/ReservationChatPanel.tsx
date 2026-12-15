@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Send } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { connectSocketIO, getClientApiBase, SocketHandle } from '@/lib/socket';
 
 interface ChatMsg {
   id: number;
@@ -20,7 +21,7 @@ export function ReservationChatPanel({ reservationId }: { reservationId: number 
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+  const apiBase = getClientApiBase();
 
   const loadMessages = useCallback(async () => {
     if (!token) return;
@@ -41,11 +42,31 @@ export function ReservationChatPanel({ reservationId }: { reservationId: number 
       await loadMessages();
     };
     void start();
+
+    let sock: SocketHandle | null = null;
+    sock = connectSocketIO(token, {
+      onConnect: () => {
+        sock?.emit('join_reservation', reservationId);
+      },
+      onEvent: (eventName, payload) => {
+        if (eventName === 'new_message' && payload && typeof payload === 'object') {
+          const msg = payload as ChatMsg;
+          if (msg.reservation_id === reservationId) {
+            setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+          }
+        }
+      },
+    });
+
     const timer = setInterval(() => {
       void loadMessages();
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [loadMessages]);
+    }, 15000);
+
+    return () => {
+      sock?.close();
+      clearInterval(timer);
+    };
+  }, [loadMessages, reservationId, token]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();

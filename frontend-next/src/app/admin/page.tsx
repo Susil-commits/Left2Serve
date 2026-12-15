@@ -7,6 +7,7 @@ import {
   FileText,
   KeyRound,
   Package,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -96,20 +97,27 @@ export default function AdminPage() {
   const [orders, setOrders] = useState<AdminOrderRow[]>([]);
   const [listings, setListings] = useState<AdminListingRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [listingSearch, setListingSearch] = useState('');
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+  const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
   const isAdmin = user?.role === 'admin';
 
   const loadAdminData = useCallback(async () => {
     if (!token || !isAdmin) return;
     try {
       const headers = { Authorization: `Bearer ${token}` };
+      const uQs = new URLSearchParams({ limit: '50' });
+      if (userSearch.trim()) uQs.set('search', userSearch.trim());
+      const lQs = new URLSearchParams({ limit: '50' });
+      if (listingSearch.trim()) lQs.set('search', listingSearch.trim());
+
       const [statsRes, trendsRes, usersRes, ordersRes, listingsRes, auditRes] = await Promise.all([
         fetch(`${apiBase}/api/admin/stats`, { headers }),
         fetch(`${apiBase}/api/admin/trends?days=14`, { headers }),
-        fetch(`${apiBase}/api/admin/users?limit=50`, { headers }),
+        fetch(`${apiBase}/api/admin/users?${uQs.toString()}`, { headers }),
         fetch(`${apiBase}/api/admin/orders`, { headers }),
-        fetch(`${apiBase}/api/admin/listings?limit=50`, { headers }),
+        fetch(`${apiBase}/api/admin/listings?${lQs.toString()}`, { headers }),
         fetch(`${apiBase}/api/admin/audit-log?limit=60`, { headers }),
       ]);
 
@@ -134,7 +142,7 @@ export default function AdminPage() {
     } finally {
       setLoading(false);
     }
-  }, [apiBase, token, isAdmin]);
+  }, [apiBase, token, isAdmin, userSearch, listingSearch]);
 
   useEffect(() => {
     const sync = async () => {
@@ -432,6 +440,17 @@ export default function AdminPage() {
           )}
 
           {tab === 'users' && (
+            <div className="space-y-3">
+              <div className="relative max-w-sm">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Search name, email, or organization..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                />
+              </div>
             <div className="bg-white rounded-2xl border border-stone-200 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-stone-50 border-b border-stone-200 text-slate-500 uppercase text-[10px]">
@@ -485,6 +504,7 @@ export default function AdminPage() {
                   ))}
                 </tbody>
               </table>
+            </div>
             </div>
           )}
 
@@ -547,6 +567,17 @@ export default function AdminPage() {
           )}
 
           {tab === 'listings' && (
+            <div className="space-y-3">
+              <div className="relative max-w-sm">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={listingSearch}
+                  onChange={(e) => setListingSearch(e.target.value)}
+                  placeholder="Search batch title, category, or donor..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                />
+              </div>
             <div className="bg-white rounded-2xl border border-stone-200 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-stone-50 border-b border-stone-200 text-slate-500 uppercase text-[10px]">
@@ -582,6 +613,7 @@ export default function AdminPage() {
                   ))}
                 </tbody>
               </table>
+            </div>
             </div>
           )}
 

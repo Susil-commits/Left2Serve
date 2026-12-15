@@ -90,24 +90,36 @@ func (s *ListingService) GetAllListings(ctx context.Context, opts *models.Listin
 
 	if hasGeo && opts.Distance != nil && *opts.Distance > 0 {
 		radius := *opts.Distance
-		latDelta := radius / 111.045
-		lngDelta := radius / (111.045 * math.Cos(*opts.Lat*(math.Pi/180.0)))
-		minLat, maxLat := *opts.Lat-latDelta, *opts.Lat+latDelta
-		minLng, maxLng := *opts.Lng-lngDelta, *opts.Lng+lngDelta
+		if database.IsPostGISEnabled() {
+			radiusMeters := radius * 1000.0
+			spatialCond := fmt.Sprintf(
+				"fl.latitude IS NOT NULL AND fl.longitude IS NOT NULL AND ST_DWithin(ST_SetSRID(ST_MakePoint(fl.longitude, fl.latitude), 4326)::geography, ST_SetSRID(ST_MakePoint($%d, $%d), 4326)::geography, $%d)",
+				argIdx, argIdx+1, argIdx+2,
+			)
+			conditions = append(conditions, spatialCond)
+			args = append(args, *opts.Lng, *opts.Lat, radiusMeters)
+			countArgs = append(countArgs, *opts.Lng, *opts.Lat, radiusMeters)
+			argIdx += 3
+		} else {
+			latDelta := radius / 111.045
+			lngDelta := radius / (111.045 * math.Cos(*opts.Lat*(math.Pi/180.0)))
+			minLat, maxLat := *opts.Lat-latDelta, *opts.Lat+latDelta
+			minLng, maxLng := *opts.Lng-lngDelta, *opts.Lng+lngDelta
 
-		boxCond := fmt.Sprintf("fl.latitude BETWEEN $%d AND $%d AND fl.longitude BETWEEN $%d AND $%d",
-			argIdx, argIdx+1, argIdx+2, argIdx+3)
-		conditions = append(conditions, boxCond)
-		args = append(args, minLat, maxLat, minLng, maxLng)
-		countArgs = append(countArgs, minLat, maxLat, minLng, maxLng)
-		argIdx += 4
+			boxCond := fmt.Sprintf("fl.latitude BETWEEN $%d AND $%d AND fl.longitude BETWEEN $%d AND $%d",
+				argIdx, argIdx+1, argIdx+2, argIdx+3)
+			conditions = append(conditions, boxCond)
+			args = append(args, minLat, maxLat, minLng, maxLng)
+			countArgs = append(countArgs, minLat, maxLat, minLng, maxLng)
+			argIdx += 4
 
-		distCond := fmt.Sprintf(`( 6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians($%d)) * cos(radians(fl.latitude)) * cos(radians(fl.longitude) - radians($%d)) + sin(radians($%d)) * sin(radians(fl.latitude))))) ) <= $%d`,
-			argIdx, argIdx+1, argIdx+2, argIdx+3)
-		conditions = append(conditions, distCond)
-		args = append(args, *opts.Lat, *opts.Lng, *opts.Lat, radius)
-		countArgs = append(countArgs, *opts.Lat, *opts.Lng, *opts.Lat, radius)
-		argIdx += 4
+			distCond := fmt.Sprintf(`( 6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians($%d)) * cos(radians(fl.latitude)) * cos(radians(fl.longitude) - radians($%d)) + sin(radians($%d)) * sin(radians(fl.latitude))))) ) <= $%d`,
+				argIdx, argIdx+1, argIdx+2, argIdx+3)
+			conditions = append(conditions, distCond)
+			args = append(args, *opts.Lat, *opts.Lng, *opts.Lat, radius)
+			countArgs = append(countArgs, *opts.Lat, *opts.Lng, *opts.Lat, radius)
+			argIdx += 4
+		}
 	}
 
 	if opts.Category != "" {

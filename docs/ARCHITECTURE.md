@@ -113,23 +113,23 @@ flowchart LR
     subgraph NextSSR["⚡ Modern Frontend (Next.js App Router - :3001)"]
         Landing["/ (Editorial Hero & Live Telemetry)"]
         FoodFeed["/listings (Search, Sort, Geo, Dietary & Keyset Cursor Feed)"]
-        FoodDetail["/listings/[id] (Dynamic OG SEO + Direct Reserve)"]
-        ReservationsPage["/reservations (QR Passes, Coordination Chat, Peer Reviews & Donor Dispatch)"]
+        MapBrowse["/browse (Spatial Map Radar & PostGIS Proximity Explorer)"]
+        FoodDetail["/listings/[id] (Dynamic OG SEO, Donor Trust Reviews & Direct Reserve)"]
+        ReservationsPage["/reservations (QR Passes, Live WS Chat, Peer Reviews & Donor Dispatch)"]
         WatchlistsPage["/watchlists (NGO/Volunteer Proximity Keyword Watchlists)"]
         SettingsPage["/settings (Profile, Password Rotation & TOTP 2FA)"]
         ForumPage["/forum (Role-Aware Community Channels & Threads)"]
-        AdminPage["/admin (Operations Console, Trends, User/Order Moderation & Audit Log)"]
+        AdminPage["/admin (Operations Console, Trends, Search Moderation & Audit Log)"]
         DonorPortal["/donor/create (Cloudinary Upload + AI Vision + Safety Attestation)"]
         ImpactPage["/impact (Live Carbon & Water Footprint)"]
         AuthPages["/login & /register (JWT + 2FA + Role Onboarding)"]
     end
 
     subgraph ViteLegacy["📦 Legacy Frontend (Vite + React SPA - :3000)"]
-        MapDash["/browse (Leaflet Clustering & Map)"]
-        LegacySpa["/food/:id & /dashboard (Legacy Fallback Views)"]
+        LegacySpa["Legacy Fallback Routes (Retirable)"]
     end
 
-    Nginx -->|"^/(_next|listings|impact|donor|reservations|watchlists|settings|forum|admin|login|register) and ="| NextSSR
+    Nginx -->|"^/(_next|listings|browse|impact|donor|reservations|watchlists|settings|forum|admin|login|register) and ="| NextSSR
     Nginx -->|"^/(api|socket.io|metrics|uploads|trpc)"| BackendAPI["🚀 Left2Serve Go API (:5000)"]
     Nginx -->|"All remaining interactive routes"| ViteLegacy
 ```

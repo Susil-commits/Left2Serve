@@ -3,9 +3,11 @@ package jobs
 import (
 	"context"
 	"log"
+	"time"
 
 	"github.com/robfig/cron/v3"
 	"left2serve/backend/database"
+	"left2serve/backend/utils"
 )
 
 func SetupBackgroundJobs() *cron.Cron {
@@ -20,6 +22,8 @@ func SetupBackgroundJobs() *cron.Cron {
 				return err
 			}
 			if count > 0 {
+				utils.InvalidateCachePrefix("__gin__/api/listings")
+				utils.CacheDel("admin:stats:v1")
 				log.Printf("Background job: Swept %d expired listing(s)\n", count)
 			}
 			return nil
@@ -66,6 +70,32 @@ func SetupBackgroundJobs() *cron.Cron {
 	})
 	if err != nil {
 		log.Printf("Failed to schedule daily-maintenance: %v\n", err)
+	}
+
+	// Every 5 minutes: reap abandoned pending Razorpay checkouts older than 15 minutes
+	_, err = c.AddFunc("*/5 * * * *", func() {
+		ctx := context.Background()
+		acquired, err := database.RunWithAdvisoryLock(ctx, database.LockKeyReapUnpaid, func(lockCtx context.Context) error {
+			reaped, err := database.SweepStalePendingPayments(lockCtx, 15*time.Minute)
+			if err != nil {
+				return err
+			}
+			if reaped > 0 {
+				utils.InvalidateCachePrefix("__gin__/api/listings")
+				utils.CacheDel("admin:stats:v1")
+				log.Printf("Background job: Reaped %d stale pending payment reservation(s)\n", reaped)
+			}
+			return nil
+		})
+
+		if err != nil {
+			log.Printf("Background job reap-unpaid error: %v\n", err)
+		} else if !acquired {
+			log.Println("Background job reap-unpaid skipped: lock held by another cluster instance")
+		}
+	})
+	if err != nil {
+		log.Printf("Failed to schedule reap-unpaid: %v\n", err)
 	}
 
 	c.Start()

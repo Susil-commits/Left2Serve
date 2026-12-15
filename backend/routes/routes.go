@@ -80,6 +80,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	authLimiter := middleware.NewRateLimiterWithPrefix("auth", 20, 15*time.Minute)
 	aiLimiter := middleware.NewRateLimiterWithPrefix("ai", 10, 1*time.Minute)
 	uploadLimiter := middleware.NewRateLimiterWithPrefix("upload", 30, 15*time.Minute)
+	chatLimiter := middleware.NewRateLimiterWithPrefix("chat", 60, 1*time.Minute)
 
 	api := r.Group("/api")
 	api.Use(apiLimiter.Middleware("Too many requests, please try again later"))
@@ -103,8 +104,8 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	// --- Listings Routes ---
 	listings := api.Group("/listings")
 	{
-		listings.POST("/upload", uploadLimiter.Middleware("Too many file uploads, please try again later"), middleware.AuthMiddleware(cfg), controllers.GlobalListingController.Upload)
-		listings.POST("/analyze-image", aiLimiter.Middleware("Too many AI requests, please slow down"), middleware.AuthMiddleware(cfg), middleware.RequireRole("donor"), controllers.GlobalListingController.AnalyzeImage)
+		listings.POST("/upload", middleware.AuthMiddleware(cfg), uploadLimiter.Middleware("Too many file uploads, please try again later"), controllers.GlobalListingController.Upload)
+		listings.POST("/analyze-image", middleware.AuthMiddleware(cfg), middleware.RequireRole("donor"), aiLimiter.Middleware("Too many AI requests, please slow down"), controllers.GlobalListingController.AnalyzeImage)
 		listings.GET("", utils.CacheMiddleware(60), controllers.GlobalListingController.GetAll)
 		listings.GET("/analytics/me", middleware.AuthMiddleware(cfg), middleware.RequireRole("donor"), controllers.GlobalListingController.GetAnalyticsMe)
 		listings.GET("/mine", middleware.AuthMiddleware(cfg), controllers.GlobalListingController.GetMine)
@@ -134,6 +135,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	{
 		payments.POST("/config", controllers.GlobalPaymentController.GetConfig)
 		payments.GET("/config", controllers.GlobalPaymentController.GetConfig)
+		payments.POST("/webhook", controllers.GlobalPaymentController.Webhook)
 		payments.POST("/create-order", middleware.AuthMiddleware(cfg), middleware.RequireRole("ngo", "volunteer"), controllers.GlobalPaymentController.CreateOrder)
 		payments.POST("/verify", middleware.AuthMiddleware(cfg), middleware.RequireRole("ngo", "volunteer"), controllers.GlobalPaymentController.VerifyPayment)
 	}
@@ -181,7 +183,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	chat := api.Group("/chat")
 	{
 		chat.GET("/:reservationId", middleware.AuthMiddleware(cfg), controllers.GlobalChatController.GetMessages)
-		chat.POST("/:reservationId", middleware.AuthMiddleware(cfg), controllers.GlobalChatController.SendMessage)
+		chat.POST("/:reservationId", middleware.AuthMiddleware(cfg), chatLimiter.Middleware("Slow down, too many chat messages"), controllers.GlobalChatController.SendMessage)
 	}
 
 	// --- Watchlists Routes ---
@@ -209,7 +211,7 @@ func SetupRouter(cfg *config.Config) *gin.Engine {
 	// --- AI Routes ---
 	ai := api.Group("/ai")
 	{
-		ai.POST("/describe", aiLimiter.Middleware("Too many AI requests, please slow down"), middleware.AuthMiddleware(cfg), middleware.RequireRole("donor"), controllers.GlobalAIController.Describe)
+		ai.POST("/describe", middleware.AuthMiddleware(cfg), middleware.RequireRole("donor"), aiLimiter.Middleware("Too many AI requests, please slow down"), controllers.GlobalAIController.Describe)
 		ai.POST("/chat", aiLimiter.Middleware("Too many AI requests, please slow down"), controllers.GlobalAIController.Chat)
 	}
 

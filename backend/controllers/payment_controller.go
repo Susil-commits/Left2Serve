@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -69,6 +70,28 @@ func (ctl *PaymentController) VerifyPayment(c *gin.Context) {
 	}
 
 	result, err := services.GlobalPaymentService.VerifyPayment(c.Request.Context(), userID, &req)
+	if err != nil {
+		utils.RespondWithError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, result)
+}
+
+func (ctl *PaymentController) Webhook(c *gin.Context) {
+	if !services.GlobalPaymentService.IsConfigured() {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Razorpay is not configured on the server"})
+		return
+	}
+
+	sig := c.GetHeader("X-Razorpay-Signature")
+	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Unable to read webhook payload"})
+		return
+	}
+
+	result, err := services.GlobalPaymentService.HandleWebhook(c.Request.Context(), body, sig)
 	if err != nil {
 		utils.RespondWithError(c, err)
 		return

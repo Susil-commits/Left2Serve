@@ -89,8 +89,9 @@ func (ctl *AdminController) GetStats(c *gin.Context) {
 func (ctl *AdminController) GetUsers(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	search := c.Query("search")
 
-	result, err := services.GlobalAdminService.GetUsers(c.Request.Context(), page, limit)
+	result, err := services.GlobalAdminService.GetUsers(c.Request.Context(), page, limit, search)
 	if err != nil {
 		utils.RespondWithError(c, err)
 		return
@@ -122,8 +123,9 @@ func (ctl *AdminController) GetOrders(c *gin.Context) {
 func (ctl *AdminController) GetListings(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	search := c.Query("search")
 
-	result, err := services.GlobalAdminService.GetListings(c.Request.Context(), page, limit)
+	result, err := services.GlobalAdminService.GetListings(c.Request.Context(), page, limit, search)
 	if err != nil {
 		utils.RespondWithError(c, err)
 		return

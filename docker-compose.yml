@@ -57,11 +57,15 @@ services:
   frontend-next:
     build:
       context: ./frontend-next
+      args:
+        - NEXT_PUBLIC_API_URL=
+        - NEXT_PUBLIC_SPA_URL=http://localhost
     ports:
       - "3001:3000"
     environment:
-      - NEXT_PUBLIC_API_URL=http://backend:5000
-      - NEXT_PUBLIC_SPA_URL=http://localhost:3000
+      - INTERNAL_API_URL=http://backend:5000
+      - NEXT_PUBLIC_API_URL=
+      - NEXT_PUBLIC_SPA_URL=http://localhost
     depends_on:
       - backend
 

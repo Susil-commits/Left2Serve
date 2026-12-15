@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -15,13 +17,33 @@ import (
 )
 
 var (
-	DB     *sql.DB
-	ReadDB *sql.DB
+	DB                  *sql.DB
+	ReadDB              *sql.DB
+	readReplicaHealthy  atomic.Bool
+	lastReplicaCheckNs  atomic.Int64
+	replicaCheckMu      sync.Mutex
 )
 
-// GetReadDB returns the configured read replica pool, falling back to the primary DB pool.
+// GetReadDB returns the configured read replica pool if healthy, falling back to the primary DB pool.
 func GetReadDB() *sql.DB {
-	if ReadDB != nil {
+	if ReadDB == nil || ReadDB == DB {
+		return DB
+	}
+
+	nowNs := time.Now().UnixNano()
+	lastNs := lastReplicaCheckNs.Load()
+	if nowNs-lastNs > int64(15*time.Second) && replicaCheckMu.TryLock() {
+		defer replicaCheckMu.Unlock()
+		if time.Now().UnixNano()-lastReplicaCheckNs.Load() > int64(15*time.Second) {
+			pingCtx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
+			err := ReadDB.PingContext(pingCtx)
+			cancel()
+			readReplicaHealthy.Store(err == nil)
+			lastReplicaCheckNs.Store(time.Now().UnixNano())
+		}
+	}
+
+	if readReplicaHealthy.Load() {
 		return ReadDB
 	}
 	return DB
@@ -99,6 +121,8 @@ func Connect(cfg *config.Config) (*sql.DB, error) {
 				_ = rdb.Close()
 			} else {
 				ReadDB = rdb
+				readReplicaHealthy.Store(true)
+				lastReplicaCheckNs.Store(time.Now().UnixNano())
 				log.Println("Connected to PostgreSQL read replica successfully")
 			}
 			rCancel()

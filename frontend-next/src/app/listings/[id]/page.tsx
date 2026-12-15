@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft, Building2, Clock, FileText, MapPin, ShieldCheck, Tag, Utensils } from 'lucide-react';
 import { fetchListingById } from '@/lib/api';
 import { ClaimFoodButton } from '@/components/ClaimFoodButton';
+import { DonorReviewsCard } from '@/components/DonorReviewsCard';
 
 interface PageProps {
   params: Promise<{
@@ -167,6 +168,7 @@ export default async function ListingDetailPage(props: PageProps) {
 
           <div className="mt-8 pt-6 border-t border-stone-100">
             <ClaimFoodButton listing={listing} />
+            <DonorReviewsCard donorId={listing.user_id} />
           </div>
         </div>
       </div>

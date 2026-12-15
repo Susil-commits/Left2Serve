@@ -64,7 +64,7 @@ export default function CreateListingPage() {
   const [submitted, setSubmitted] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+  const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
 
   const toggleDietary = (item: string) => {
     setDietary((prev) =>

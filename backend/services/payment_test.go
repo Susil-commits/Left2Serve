@@ -45,3 +45,27 @@ func TestPaymentSignatureVerification(t *testing.T) {
 		t.Errorf("Expected signature with altered payment ID to fail")
 	}
 }
+
+func TestVerifyWebhookSignature(t *testing.T) {
+	cfg := &config.Config{
+		RazorpayKeyID:         "rzp_test_123",
+		RazorpayKeySecret:     "key_secret_abc",
+		RazorpayWebhookSecret: "webhook_secret_xyz",
+	}
+	svc := &PaymentService{cfg: cfg}
+
+	body := []byte(`{"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_1","order_id":"order_1"}}}}`)
+	h := hmac.New(sha256.New, []byte("webhook_secret_xyz"))
+	h.Write(body)
+	validSig := hex.EncodeToString(h.Sum(nil))
+
+	if !svc.VerifyWebhookSignature(body, validSig) {
+		t.Errorf("Expected valid webhook signature to verify")
+	}
+	if svc.VerifyWebhookSignature(body, "bad_sig") {
+		t.Errorf("Expected forged webhook signature to fail")
+	}
+	if svc.VerifyWebhookSignature([]byte(`{"tampered":true}`), validSig) {
+		t.Errorf("Expected tampered payload webhook signature to fail")
+	}
+}

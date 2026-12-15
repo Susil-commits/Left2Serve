@@ -23,7 +23,7 @@ export function ReservationReviewBox({ reservationId }: { reservationId: number 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+  const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
 
   const loadInfo = useCallback(async () => {
     if (!token) return;

@@ -61,14 +61,21 @@ func NewRateLimiterWithPrefix(prefix string, max int, window time.Duration) *Rat
 	return rl
 }
 
+func rateLimitSubject(c *gin.Context) string {
+	if uid := c.GetInt("userID"); uid > 0 {
+		return "u:" + strconv.Itoa(uid)
+	}
+	return "ip:" + c.ClientIP()
+}
+
 func (rl *RateLimiter) Middleware(message string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ip := c.ClientIP()
+		subject := rateLimitSubject(c)
 		rdb := utils.GetRedisClient()
 
 		// 1. Distributed rate limiting via Redis if available
 		if rdb != nil {
-			redisKey := fmt.Sprintf("ratelimit:%s:%s", rl.prefix, ip)
+			redisKey := fmt.Sprintf("ratelimit:%s:%s", rl.prefix, subject)
 			ctx, cancel := context.WithTimeout(c.Request.Context(), 500*time.Millisecond)
 			defer cancel()
 
@@ -97,7 +104,7 @@ func (rl *RateLimiter) Middleware(message string) gin.HandlerFunc {
 
 		// 2. In-memory token bucket fallback (bounded map to prevent OOM under IP spoofing)
 		rl.mu.Lock()
-		b, exists := rl.buckets[ip]
+		b, exists := rl.buckets[subject]
 		if !exists {
 			if len(rl.buckets) >= 50000 {
 				// Evict a batch of stale/arbitrary keys to cap memory
@@ -114,7 +121,7 @@ func (rl *RateLimiter) Middleware(message string) gin.HandlerFunc {
 				tokens:     rl.max,
 				lastRefill: time.Now(),
 			}
-			rl.buckets[ip] = b
+			rl.buckets[subject] = b
 		}
 		rl.mu.Unlock()
 

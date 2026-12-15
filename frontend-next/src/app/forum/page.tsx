@@ -52,7 +52,7 @@ export default function ForumPage() {
   const [replyContent, setReplyContent] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+  const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
 
   const loadPosts = useCallback(async (categoryId: number) => {
     if (!token) return;

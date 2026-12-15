@@ -13,7 +13,6 @@ export function Navbar() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
-  const spaUrl = process.env.NEXT_PUBLIC_SPA_URL || 'http://localhost:3000';
 
   const roleColors: Record<string, string> = {
     donor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -59,12 +58,9 @@ export function Navbar() {
                 Watchlists
               </Link>
             )}
-            <a
-              href={`${spaUrl}/browse`}
-              className="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-stone-100 transition-colors"
-            >
+            <Link href="/browse" className={navLinkClass('/browse')}>
               Map View
-            </a>
+            </Link>
             <Link href="/forum" className={navLinkClass('/forum')}>
               Forum
             </Link>
@@ -144,15 +140,6 @@ export function Navbar() {
                     </Link>
                   )}
 
-                  <a
-                    href={`${spaUrl}/dashboard`}
-                    className="flex items-center gap-2 px-3.5 py-2 text-slate-700 hover:bg-stone-50 font-medium"
-                    onClick={() => setDropdownOpen(false)}
-                  >
-                    <LayoutDashboard className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Full Console (SPA)</span>
-                  </a>
-
                   <div className="border-t border-stone-100 my-1" />
 
                   <button
@@ -227,9 +214,9 @@ export function Navbar() {
               </Link>
             </>
           )}
-          <a href={`${spaUrl}/browse`} className="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-stone-100">
+          <Link href="/browse" onClick={() => setMobileOpen(false)} className="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-stone-100">
             Map View
-          </a>
+          </Link>
           <Link href="/forum" onClick={() => setMobileOpen(false)} className="block px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-stone-100">
             Community Forum
           </Link>

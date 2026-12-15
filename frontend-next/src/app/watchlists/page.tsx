@@ -25,7 +25,7 @@ export default function WatchlistsPage() {
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState('');
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+  const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
 
   const loadWatchlists = useCallback(async () => {
     if (!token || !user || (user.role !== 'ngo' && user.role !== 'volunteer')) return;

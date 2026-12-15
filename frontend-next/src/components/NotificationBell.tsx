@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { Bell, CheckCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { connectSocketIO, getClientApiBase } from '@/lib/socket';
 
 interface NotificationItem {
   id: number;
@@ -26,7 +27,7 @@ export function NotificationBell() {
   const [loading, setLoading] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+  const apiBase = getClientApiBase();
 
   const fetchUnreadCount = useCallback(async () => {
     if (!token || !user || user.role === 'admin') return;
@@ -68,10 +69,25 @@ export function NotificationBell() {
       await fetchUnreadCount();
     };
     void initial();
+
+    const sock = connectSocketIO(token, {
+      onEvent: (eventName, payload) => {
+        if (eventName === 'new_notification' && payload && typeof payload === 'object') {
+          const item = payload as NotificationItem;
+          setUnreadCount((c) => c + 1);
+          setItems((prev) => (prev.some((n) => n.id === item.id) ? prev : [item, ...prev.slice(0, 29)]));
+        }
+      },
+    });
+
     const timer = setInterval(() => {
       void fetchUnreadCount();
-    }, 30000);
-    return () => clearInterval(timer);
+    }, 60000);
+
+    return () => {
+      sock?.close();
+      clearInterval(timer);
+    };
   }, [token, user, fetchUnreadCount]);
 
   useEffect(() => {

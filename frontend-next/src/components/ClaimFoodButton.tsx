@@ -18,7 +18,7 @@ export function ClaimFoodButton({ listing }: ClaimFoodButtonProps) {
   const [error, setError] = useState('');
   const [reservedId, setReservedId] = useState<number | null>(null);
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+  const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
   const spaUrl = process.env.NEXT_PUBLIC_SPA_URL || 'http://localhost:3000';
 
   const canClaimDirectly =
