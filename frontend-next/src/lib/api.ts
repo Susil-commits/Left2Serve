@@ -1,7 +1,8 @@
 import { FoodListing, PaginatedListings, ImpactStats } from '@/types';
 
-const API_BASE =
-  process.env.INTERNAL_API_URL || (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000');
+const rawServerBase =
+  process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+const API_BASE = /^https?:\/\//i.test(rawServerBase) ? rawServerBase : 'http://localhost:5000';
 
 export async function fetchListings(params: {
   page?: number;
@@ -30,6 +31,7 @@ export async function fetchListings(params: {
   try {
     const res = await fetch(`${API_BASE}/api/listings?${query.toString()}`, {
       next: { revalidate: 30 },
+      signal: AbortSignal.timeout(3000),
     });
 
     if (!res.ok) {
@@ -49,6 +51,7 @@ export async function fetchListingById(id: string | number): Promise<FoodListing
   try {
     const res = await fetch(`${API_BASE}/api/listings/${id}`, {
       next: { revalidate: 15 },
+      signal: AbortSignal.timeout(3000),
     });
 
     if (!res.ok) {
@@ -65,6 +68,7 @@ export async function fetchImpactStats(): Promise<ImpactStats> {
   try {
     const res = await fetch(`${API_BASE}/api/listings/impact`, {
       next: { revalidate: 60 },
+      signal: AbortSignal.timeout(3000),
     });
 
     if (!res.ok) {
