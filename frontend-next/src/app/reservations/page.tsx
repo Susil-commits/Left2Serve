@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { QRCodeSVG } from 'qrcode.react';
-import { CheckCircle2, Clock, Copy, MapPin, MessageSquare, Package, QrCode, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Copy, Download, MapPin, MessageSquare, Package, Pencil, QrCode, RefreshCw, XCircle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ReservationChatPanel } from '@/components/ReservationChatPanel';
 import { ReservationReviewBox } from '@/components/ReservationReviewBox';
@@ -18,7 +18,11 @@ export default function ReservationsPage() {
   const [verifyTokenInput, setVerifyTokenInput] = useState('');
   const [verifyingQR, setVerifyingQR] = useState(false);
   const [verifyNotice, setVerifyNotice] = useState('');
-  const [donorStats, setDonorStats] = useState<{ totalListings: number; totalDonated: number } | null>(null);
+  const [donorStats, setDonorStats] = useState<{
+    totalListings: number;
+    totalDonated: number;
+    monthlyStats: Array<{ month: string; meals_saved: number }>;
+  } | null>(null);
   const [openChatId, setOpenChatId] = useState<number | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,6 +47,7 @@ export default function ReservationsPage() {
           setDonorStats({
             totalListings: Number(ad.totalListings || 0),
             totalDonated: Number(ad.totalDonated || 0),
+            monthlyStats: Array.isArray(ad.monthlyStats) ? ad.monthlyStats : [],
           });
         }
 
@@ -265,9 +270,40 @@ export default function ReservationsPage() {
                 <div className="mt-1 text-2xl font-extrabold font-mono text-emerald-700 tabular-nums">{donorStats.totalDonated}</div>
               </div>
               <div className="hidden sm:block bg-white rounded-2xl border border-stone-200 p-4">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Estimated CO2 Diverted</div>
-                <div className="mt-1 text-2xl font-extrabold font-mono text-slate-900 tabular-nums">
-                  {Math.round(donorStats.totalDonated * 2.5)} kg
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Estimated CO2 Diverted</div>
+                    <div className="mt-1 text-2xl font-extrabold font-mono text-slate-900 tabular-nums">
+                      {Math.round(donorStats.totalDonated * 2.5)} kg
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rows = [
+                        ['month', 'meals_rescued', 'co2_diverted_kg'],
+                        ...donorStats.monthlyStats.map((m) => [
+                          m.month,
+                          String(m.meals_saved),
+                          String(Math.round(m.meals_saved * 2.5)),
+                        ]),
+                        ['TOTAL', String(donorStats.totalDonated), String(Math.round(donorStats.totalDonated * 2.5))],
+                      ];
+                      const csv = rows.map((r) => r.join(',')).join('\n');
+                      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = 'left2serve_donor_esg_impact.csv';
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 hover:bg-stone-50 text-[11px] font-semibold text-slate-700"
+                    title="Export ESG Impact CSV"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>ESG CSV</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -324,19 +360,35 @@ export default function ReservationsPage() {
                       </div>
                       <p className="text-xs text-slate-500 mt-0.5">{listing.pickup_address}</p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                         {listing.status}
                       </span>
                       {(listing.status === 'available' || listing.status === 'reserved') && (
-                        <button
-                          type="button"
-                          onClick={() => handleCloseBatch(listing.id)}
-                          className="px-2.5 py-1 rounded-lg border border-stone-200 hover:bg-stone-100 text-[11px] font-semibold text-slate-700"
-                        >
-                          Close Batch
-                        </button>
+                        <>
+                          <Link
+                            href={`/donor/create?edit=${listing.id}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 hover:bg-stone-100 text-[11px] font-semibold text-slate-700"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>Edit</span>
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => handleCloseBatch(listing.id)}
+                            className="px-2.5 py-1 rounded-lg border border-stone-200 hover:bg-stone-100 text-[11px] font-semibold text-slate-700"
+                          >
+                            Close Batch
+                          </button>
+                        </>
                       )}
+                      <Link
+                        href={`/donor/create?clone=${listing.id}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 hover:bg-stone-100 text-[11px] font-semibold text-slate-700"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        <span>Re-Post</span>
+                      </Link>
                     </div>
                   </div>
 

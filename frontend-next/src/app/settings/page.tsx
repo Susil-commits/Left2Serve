@@ -2,11 +2,19 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { AlertCircle, CheckCircle2, KeyRound, ShieldCheck, UserCheck } from 'lucide-react';
+import { AlertCircle, Award, CheckCircle2, Download, KeyRound, ShieldCheck, Trash2, UserCheck } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
+const BADGE_LABELS: Record<string, string> = {
+  bronze: 'Bronze Partner (10+ meals)',
+  silver: 'Silver Partner (50+ meals)',
+  gold: 'Gold Partner (100+ meals)',
+  platinum: 'Platinum Partner (500+ meals)',
+  eco_hero: 'Eco Hero (1,000+ meals)',
+};
+
 export default function SettingsPage() {
-  const { user, token, loading: authLoading, refreshUser } = useAuth();
+  const { user, token, loading: authLoading, refreshUser, logout } = useAuth();
 
   // Profile fields
   const [name, setName] = useState('');
@@ -27,6 +35,10 @@ export default function SettingsPage() {
   const [otpCode, setOtpCode] = useState('');
   const [disableOtp, setDisableOtp] = useState('');
   const [tfaLoading, setTfaLoading] = useState(false);
+  const [badges, setBadges] = useState<string[]>([]);
+  const [mealsSaved, setMealsSaved] = useState(0);
+  const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [privacyLoading, setPrivacyLoading] = useState(false);
 
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
@@ -46,6 +58,8 @@ export default function SettingsPage() {
         setPhone(me.phone || '');
         setAddress(me.address || '');
         setTwoFactorEnabled(Boolean(me.two_factor_enabled));
+        setBadges(Array.isArray(me.badges) ? me.badges : []);
+        setMealsSaved(Number(me.meals_saved || 0));
       } catch {
         // Ignore offline
       }
@@ -402,6 +416,116 @@ export default function SettingsPage() {
             </button>
           </div>
         )}
+      </div>
+
+      {/* Earned Badges & Impact */}
+      <div className="bg-white rounded-2xl border border-stone-200 p-6 sm:p-8 space-y-4">
+        <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+          <div className="flex items-center gap-2">
+            <Award className="w-4 h-4 text-amber-600" />
+            <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Verified Partner Impact &amp; Badges</h2>
+          </div>
+          <span className="text-xs font-mono font-bold text-slate-700 tabular-nums">
+            {mealsSaved.toLocaleString()} meals saved
+          </span>
+        </div>
+        {badges.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            Complete QR-verified handovers to unlock Bronze (10+), Silver (50+), Gold (100+), Platinum (500+), and Eco Hero (1,000+) badges.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {badges.map((b) => (
+              <span
+                key={b}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold"
+              >
+                <Award className="w-3.5 h-3.5 text-amber-600" />
+                <span>{BADGE_LABELS[b] || b}</span>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Privacy & GDPR Data Controls */}
+      <div className="bg-white rounded-2xl border border-stone-200 p-6 sm:p-8 space-y-5">
+        <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Data Export &amp; Account Lifecycle</h2>
+          <button
+            type="button"
+            disabled={privacyLoading}
+            onClick={async () => {
+              if (!token) return;
+              setPrivacyLoading(true);
+              setNotice(null);
+              try {
+                const res = await fetch(`${apiBase}/api/auth/export`, {
+                  headers: { Authorization: `Bearer ${token}` },
+                });
+                if (!res.ok) throw new Error('Unable to export account data');
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'left2serve_my_data.json';
+                a.click();
+                URL.revokeObjectURL(url);
+                setNotice({ type: 'ok', text: 'Downloaded your personal data archive (JSON).' });
+              } catch (err: unknown) {
+                setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Export failed' });
+              } finally {
+                setPrivacyLoading(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 hover:bg-stone-50 text-xs font-semibold text-slate-700"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export My Data</span>
+          </button>
+        </div>
+
+        <div className="p-4 rounded-xl bg-rose-50/70 border border-rose-200 space-y-3">
+          <div className="text-xs font-bold text-rose-900">Deactivate &amp; Anonymize Account</div>
+          <p className="text-xs text-rose-800 leading-relaxed">
+            This immediately revokes all active tokens, removes personal contact information (name, email, phone, address, 2FA, push subscriptions), and preserves anonymized aggregate meal telemetry. Type <code>DELETE</code> to confirm.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2 max-w-md">
+            <input
+              type="text"
+              value={deleteConfirm}
+              onChange={(e) => setDeleteConfirm(e.target.value)}
+              placeholder="Type DELETE"
+              className="flex-1 px-3 py-2 rounded-xl border border-rose-200 bg-white text-xs font-mono"
+            />
+            <button
+              type="button"
+              disabled={privacyLoading || deleteConfirm !== 'DELETE'}
+              onClick={async () => {
+                if (!token) return;
+                setPrivacyLoading(true);
+                setNotice(null);
+                try {
+                  const res = await fetch(`${apiBase}/api/auth/me`, {
+                    method: 'DELETE',
+                    headers: { Authorization: `Bearer ${token}` },
+                  });
+                  const data = await res.json().catch(() => ({}));
+                  if (!res.ok) throw new Error(data.error || 'Account deletion failed');
+                  logout();
+                } catch (err: unknown) {
+                  setNotice({ type: 'err', text: err instanceof Error ? err.message : 'Account deletion failed' });
+                } finally {
+                  setPrivacyLoading(false);
+                }
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-40"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete Account</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

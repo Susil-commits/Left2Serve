@@ -270,7 +270,7 @@ export default async function ListingsPage(props: PageProps) {
           <span className="text-xs font-mono text-slate-500 px-3 tabular-nums">
             Page {data.pagination.page} of {data.pagination.totalPages}
           </span>
-          {(page < data.pagination.totalPages || data.pagination.nextCursor) && (
+          {(data.pagination.nextCursor && page < data.pagination.totalPages) && (
             <Link
               href={buildUrl({
                 page: page + 1,

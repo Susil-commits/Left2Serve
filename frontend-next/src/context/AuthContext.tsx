@@ -13,6 +13,7 @@ export interface SafeUser {
   is_active: boolean;
   avatar_url?: string;
   meals_saved: number;
+  badges?: string[];
   created_at: string;
 }
 
@@ -158,6 +159,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    const activeToken = token || (typeof window !== 'undefined' ? localStorage.getItem('token') : null);
+    if (activeToken) {
+      void fetch(`${API_BASE}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${activeToken}` },
+      }).catch(() => {});
+    }
     setStoredToken(null);
     setUser(null);
   };
