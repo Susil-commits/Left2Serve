@@ -51,6 +51,30 @@ func parseListingCursor(cursor string) (time.Time, int, bool) {
 	return time.UnixMilli(ms).UTC(), id, true
 }
 
+func parseQuantityCursor(cursor string) (int, int, bool) {
+	parts := strings.Split(cursor, "_")
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+	qty, err1 := strconv.Atoi(parts[0])
+	id, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil || qty < 0 || id <= 0 {
+		return 0, 0, false
+	}
+	return qty, id, true
+}
+
+func formatListingCursor(sort string, last models.FoodListing) string {
+	switch sort {
+	case "expiring":
+		return fmt.Sprintf("%d_%d", last.ExpiryDate.UTC().UnixMilli(), last.ID)
+	case "quantity":
+		return fmt.Sprintf("%d_%d", last.Quantity, last.ID)
+	default:
+		return fmt.Sprintf("%d_%d", last.CreatedAt.UTC().UnixMilli(), last.ID)
+	}
+}
+
 type ListingService struct{}
 
 var GlobalListingService = &ListingService{}
@@ -184,18 +208,34 @@ func (s *ListingService) GetAllListings(ctx context.Context, opts *models.Listin
 	if opts.Sort == "expiring" {
 		orderBy = "fl.expiry_date ASC, fl.id ASC"
 	} else if opts.Sort == "quantity" {
-		orderBy = "fl.quantity DESC, fl.created_at DESC, fl.id DESC"
+		orderBy = "fl.quantity DESC, fl.id DESC"
 	}
 
-	// Keyset cursor pagination for O(log N) deep scrolling when using default chronological feed
+	// Keyset cursor pagination across all sort modes for O(log N) deep scrolling
 	useCursor := false
-	if opts.Cursor != "" && (opts.Sort == "" || opts.Sort == "latest") {
-		if curTime, curID, ok := parseListingCursor(opts.Cursor); ok {
-			useCursor = true
-			cursorCond := fmt.Sprintf(" AND (fl.created_at, fl.id) < ($%d, $%d)", argIdx, argIdx+1)
-			whereClause += cursorCond
-			args = append(args, curTime, curID)
-			argIdx += 2
+	if opts.Cursor != "" {
+		switch opts.Sort {
+		case "", "latest":
+			if curTime, curID, ok := parseListingCursor(opts.Cursor); ok {
+				useCursor = true
+				whereClause += fmt.Sprintf(" AND (fl.created_at, fl.id) < ($%d, $%d)", argIdx, argIdx+1)
+				args = append(args, curTime, curID)
+				argIdx += 2
+			}
+		case "expiring":
+			if curTime, curID, ok := parseListingCursor(opts.Cursor); ok {
+				useCursor = true
+				whereClause += fmt.Sprintf(" AND (fl.expiry_date, fl.id) > ($%d, $%d)", argIdx, argIdx+1)
+				args = append(args, curTime, curID)
+				argIdx += 2
+			}
+		case "quantity":
+			if curQty, curID, ok := parseQuantityCursor(opts.Cursor); ok {
+				useCursor = true
+				whereClause += fmt.Sprintf(" AND (fl.quantity, fl.id) < ($%d, $%d)", argIdx, argIdx+1)
+				args = append(args, curQty, curID)
+				argIdx += 2
+			}
 		}
 	}
 
@@ -268,9 +308,9 @@ func (s *ListingService) GetAllListings(ctx context.Context, opts *models.Listin
 	}
 
 	nextCursor := ""
-	if len(listings) == limit {
-		last := listings[len(listings)-1]
-		nextCursor = fmt.Sprintf("%d_%d", last.CreatedAt.UTC().UnixMilli(), last.ID)
+	hasMore := len(listings) == limit && (useCursor || offset+len(listings) < total)
+	if hasMore {
+		nextCursor = formatListingCursor(opts.Sort, listings[len(listings)-1])
 	}
 
 	return &models.PaginatedListings{

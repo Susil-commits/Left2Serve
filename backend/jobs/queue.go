@@ -56,15 +56,21 @@ type WatchlistMatchTask struct {
 }
 
 type TaskQueue struct {
-	tasks      chan WatchlistMatchTask
-	workerCnt  int
-	consumerID string
-	rdb        *redis.Client
-	ctx        context.Context
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
-	isShutdown bool
-	mu         sync.Mutex
+	tasks               chan WatchlistMatchTask
+	workerCnt           int
+	consumerID          string
+	rdb                 *redis.Client
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	wg                  sync.WaitGroup
+	isShutdown          bool
+	mu                  sync.Mutex
+	healthMu            sync.RWMutex
+	consecutiveFailures int
+	totalProcessed      int64
+	totalFailed         int64
+	circuitState        string
+	lastStateChange     time.Time
 }
 
 var GlobalTaskQueue *TaskQueue
@@ -80,14 +86,17 @@ func InitTaskQueue(workerCount int, queueCap int) *TaskQueue {
 	ctx, cancel := context.WithCancel(context.Background())
 	rdb := utils.GetRedisClient()
 	q := &TaskQueue{
-		tasks:      make(chan WatchlistMatchTask, queueCap),
-		workerCnt:  workerCount,
-		consumerID: "worker-" + uuid.NewString()[:8],
-		rdb:        rdb,
-		ctx:        ctx,
-		cancel:     cancel,
+		tasks:           make(chan WatchlistMatchTask, queueCap),
+		workerCnt:       workerCount,
+		consumerID:      "worker-" + uuid.NewString()[:8],
+		rdb:             rdb,
+		ctx:             ctx,
+		cancel:          cancel,
+		circuitState:    "CLOSED",
+		lastStateChange: time.Now().UTC(),
 	}
 
+	memWorkers := workerCount
 	if rdb != nil {
 		// Ensure Redis Stream consumer group exists (ignore BUSYGROUP if already created)
 		err := rdb.XGroupCreateMkStream(ctx, watchlistStreamKey, watchlistStreamGroup, "0").Err()
@@ -100,16 +109,18 @@ func InitTaskQueue(workerCount int, queueCap int) *TaskQueue {
 				q.wg.Add(1)
 				go q.redisWorkerLoop(i + 1)
 			}
+			// Keep a single lightweight fallback worker for local channel tasks if Redis XAdd transiently fails
+			memWorkers = 1
 		}
 	}
 
-	for i := 0; i < workerCount; i++ {
+	for i := 0; i < memWorkers; i++ {
 		q.wg.Add(1)
 		go q.workerLoop(i + 1)
 	}
 
 	GlobalTaskQueue = q
-	log.Printf("Background task queue initialized with %d worker(s)\n", workerCount)
+	log.Printf("Background task queue initialized with %d primary worker(s) (%d fallback)\n", workerCount, memWorkers)
 	return q
 }
 
@@ -155,15 +166,102 @@ func (q *TaskQueue) EnqueueWatchlistMatch(task WatchlistMatchTask) bool {
 	}
 }
 
+func (q *TaskQueue) recordOutcome(failed bool) {
+	q.healthMu.Lock()
+	defer q.healthMu.Unlock()
+	if failed {
+		q.totalFailed++
+		q.consecutiveFailures++
+		if q.consecutiveFailures >= 5 && q.circuitState != "OPEN" {
+			q.circuitState = "OPEN"
+			q.lastStateChange = time.Now().UTC()
+		}
+	} else {
+		q.totalProcessed++
+		q.consecutiveFailures = 0
+		if q.circuitState != "CLOSED" {
+			q.circuitState = "CLOSED"
+			q.lastStateChange = time.Now().UTC()
+		}
+	}
+}
+
+func (q *TaskQueue) HealthSnapshot() map[string]any {
+	if q == nil {
+		return map[string]any{
+			"state":               "UNINITIALIZED",
+			"consecutiveFailures": 0,
+			"totalProcessed":      0,
+			"totalFailed":         0,
+			"queueDepth":          0,
+			"durableStreams":      false,
+			"lastStateChange":     time.Now().UTC().Format(time.RFC3339),
+		}
+	}
+	q.healthMu.RLock()
+	state := q.circuitState
+	consecutive := q.consecutiveFailures
+	processed := q.totalProcessed
+	failed := q.totalFailed
+	lastChange := q.lastStateChange
+	q.healthMu.RUnlock()
+
+	return map[string]any{
+		"state":               state,
+		"consecutiveFailures": consecutive,
+		"totalProcessed":      processed,
+		"totalFailed":         failed,
+		"queueDepth":          q.QueueDepth(),
+		"durableStreams":      q.rdb != nil,
+		"lastStateChange":     lastChange.Format(time.RFC3339),
+	}
+}
+
+func (q *TaskQueue) handleStreamMessage(msg redis.XMessage) {
+	rawPayload, ok := msg.Values["payload"].(string)
+	if ok {
+		var task WatchlistMatchTask
+		if err := json.Unmarshal([]byte(rawPayload), &task); err == nil {
+			q.processWatchlistMatch(task)
+		} else {
+			q.recordOutcome(true)
+		}
+	}
+	ackCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	_ = q.rdb.XAck(ackCtx, watchlistStreamKey, watchlistStreamGroup, msg.ID).Err()
+	cancel()
+}
+
 func (q *TaskQueue) redisWorkerLoop(workerID int) {
 	defer q.wg.Done()
 	consumerName := fmt.Sprintf("%s-%d", q.consumerID, workerID)
+	lastClaim := time.Now()
 
 	for {
 		select {
 		case <-q.ctx.Done():
 			return
 		default:
+		}
+
+		// Periodically reclaim stalled pending entries orphaned by crashed consumers (worker 1 leads)
+		if workerID == 1 && time.Since(lastClaim) >= 30*time.Second {
+			lastClaim = time.Now()
+			claimCtx, cancel := context.WithTimeout(q.ctx, 3*time.Second)
+			claimed, _, err := q.rdb.XAutoClaim(claimCtx, &redis.XAutoClaimArgs{
+				Stream:   watchlistStreamKey,
+				Group:    watchlistStreamGroup,
+				Consumer: consumerName,
+				MinIdle:  30 * time.Second,
+				Start:    "0-0",
+				Count:    10,
+			}).Result()
+			cancel()
+			if err == nil && len(claimed) > 0 {
+				for _, msg := range claimed {
+					q.handleStreamMessage(msg)
+				}
+			}
 		}
 
 		streams, err := q.rdb.XReadGroup(q.ctx, &redis.XReadGroupArgs{
@@ -186,16 +284,7 @@ func (q *TaskQueue) redisWorkerLoop(workerID int) {
 
 		for _, stream := range streams {
 			for _, msg := range stream.Messages {
-				rawPayload, ok := msg.Values["payload"].(string)
-				if ok {
-					var task WatchlistMatchTask
-					if err := json.Unmarshal([]byte(rawPayload), &task); err == nil {
-						q.processWatchlistMatch(task)
-					}
-				}
-				ackCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-				_ = q.rdb.XAck(ackCtx, watchlistStreamKey, watchlistStreamGroup, msg.ID).Err()
-				cancel()
+				q.handleStreamMessage(msg)
 			}
 		}
 	}
@@ -233,35 +322,49 @@ func (q *TaskQueue) processWatchlistMatch(task WatchlistMatchTask) {
 
 	searchStr := fmt.Sprintf("%s %s %s", task.Title, task.Description, task.Category)
 
-	// Bounding box filter for index acceleration:
-	// A maximum typical watchlist radius is capped at 100 km (~0.9 degrees of latitude)
-	// This enables Postgres to use idx_watchlists_lat_lng to instantly discard out-of-range rows
-	maxRadiusKM := 100.0
-	latDelta := maxRadiusKM / 111.045
-	cosLat := math.Cos(task.Latitude * (math.Pi / 180.0))
-	if math.Abs(cosLat) < 0.01 {
-		cosLat = 0.01
+	var rows *sql.Rows
+	var err error
+	if database.IsPostGISEnabled() {
+		query := `
+			SELECT user_id, keyword, radius_km FROM watchlists
+			WHERE user_id != $1
+			  AND (keyword IS NULL OR keyword = '' OR $2 ILIKE '%' || keyword || '%')
+			  AND ST_DWithin(
+				ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography,
+				ST_SetSRID(ST_MakePoint($3, $4), 4326)::geography,
+				radius_km * 1000.0
+			  )`
+		rows, err = database.DB.QueryContext(bgCtx, query, task.UserID, searchStr, task.Longitude, task.Latitude)
+	} else {
+		// Bounding box filter for index acceleration when PostGIS is unavailable
+		maxRadiusKM := 100.0
+		latDelta := maxRadiusKM / 111.045
+		cosLat := math.Cos(task.Latitude * (math.Pi / 180.0))
+		if math.Abs(cosLat) < 0.01 {
+			cosLat = 0.01
+		}
+		lngDelta := math.Abs(maxRadiusKM / (111.045 * cosLat))
+
+		minLat, maxLat := task.Latitude-latDelta, task.Latitude+latDelta
+		minLng, maxLng := task.Longitude-lngDelta, task.Longitude+lngDelta
+
+		query := `
+			SELECT user_id, keyword, radius_km FROM watchlists 
+			WHERE user_id != $1 
+			  AND latitude BETWEEN $2 AND $3
+			  AND longitude BETWEEN $4 AND $5
+			  AND (keyword IS NULL OR keyword = '' OR $6 ILIKE '%' || keyword || '%')
+			  AND ( 6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians($7)) * cos(radians(latitude)) * cos(radians(longitude) - radians($8)) + sin(radians($9)) * sin(radians(latitude))))) ) <= radius_km`
+
+		rows, err = database.DB.QueryContext(bgCtx, query,
+			task.UserID,
+			minLat, maxLat, minLng, maxLng,
+			searchStr,
+			task.Latitude, task.Longitude, task.Latitude,
+		)
 	}
-	lngDelta := math.Abs(maxRadiusKM / (111.045 * cosLat))
-
-	minLat, maxLat := task.Latitude-latDelta, task.Latitude+latDelta
-	minLng, maxLng := task.Longitude-lngDelta, task.Longitude+lngDelta
-
-	query := `
-		SELECT user_id, keyword, radius_km FROM watchlists 
-		WHERE user_id != $1 
-		  AND latitude BETWEEN $2 AND $3
-		  AND longitude BETWEEN $4 AND $5
-		  AND (keyword IS NULL OR keyword = '' OR $6 ILIKE '%' || keyword || '%')
-		  AND ( 6371 * acos(LEAST(1.0, GREATEST(-1.0, cos(radians($7)) * cos(radians(latitude)) * cos(radians(longitude) - radians($8)) + sin(radians($9)) * sin(radians(latitude))))) ) <= radius_km`
-
-	rows, err := database.DB.QueryContext(bgCtx, query,
-		task.UserID,
-		minLat, maxLat, minLng, maxLng,
-		searchStr,
-		task.Latitude, task.Longitude, task.Latitude,
-	)
 	if err != nil {
+		q.recordOutcome(true)
 		log.Printf("TaskQueue: Watchlist match query failed: %v\n", err)
 		return
 	}
@@ -277,16 +380,20 @@ func (q *TaskQueue) processWatchlistMatch(task WatchlistMatchTask) {
 		}
 	}
 
+	dispatchFailed := false
 	for watcherID, keyword := range matchedUsers {
-		_ = dispatchNotification(
+		if dErr := dispatchNotification(
 			bgCtx,
 			watcherID,
 			"watchlist_alert",
 			"New Food Alert!",
 			fmt.Sprintf("A new listing \"%s\" matches your watchlist criteria!", task.Title),
 			map[string]any{"listingId": task.ListingID, "keyword": keyword},
-		)
+		); dErr != nil {
+			dispatchFailed = true
+		}
 	}
+	q.recordOutcome(dispatchFailed)
 }
 
 func (q *TaskQueue) QueueDepth() int {

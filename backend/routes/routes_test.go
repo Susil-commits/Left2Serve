@@ -80,8 +80,14 @@ func TestRoutes(t *testing.T) {
 
 		var res map[string]any
 		_ = json.Unmarshal(w.Body.Bytes(), &res)
-		if res["state"] != "CLOSED" {
+		if res["state"] != "CLOSED" && res["state"] != "UNINITIALIZED" {
 			t.Errorf("Unexpected notifications health: %+v", res)
+		}
+		if _, ok := res["consecutiveFailures"]; !ok {
+			t.Errorf("Missing consecutiveFailures in notifications health: %+v", res)
+		}
+		if _, ok := res["queueDepth"]; !ok {
+			t.Errorf("Missing queueDepth in notifications health: %+v", res)
 		}
 	})
 

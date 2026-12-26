@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -58,6 +59,7 @@ func (m *MetricsCollector) ExportPrometheus(dbStatsFn func() (int, int, int, int
 
 	sb.WriteString(fmt.Sprintf("\n# HELP active_websocket_clients Number of currently connected WebSocket clients\n# TYPE active_websocket_clients gauge\nactive_websocket_clients %d\n", wsCount))
 	sb.WriteString(fmt.Sprintf("\n# HELP task_queue_depth Number of tasks waiting in background worker queue\n# TYPE task_queue_depth gauge\ntask_queue_depth %d\n", queueDepth))
+	sb.WriteString(fmt.Sprintf("\n# HELP go_goroutines Number of goroutines that currently exist\n# TYPE go_goroutines gauge\ngo_goroutines %d\n", runtime.NumGoroutine()))
 
 	if dbStatsFn != nil {
 		open, inUse, idle, waitCount := dbStatsFn()

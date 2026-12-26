@@ -59,3 +59,28 @@ func TestRegisterNotificationDispatcher(t *testing.T) {
 	}
 	mu.Unlock()
 }
+
+func TestTaskQueueCircuitBreakerAndHealthSnapshot(t *testing.T) {
+	q := InitTaskQueue(1, 10)
+	defer q.Stop()
+
+	for i := 0; i < 5; i++ {
+		q.recordOutcome(true)
+	}
+	snap := q.HealthSnapshot()
+	if snap["state"] != "OPEN" {
+		t.Fatalf("Expected circuit state OPEN after 5 consecutive failures, got %v", snap["state"])
+	}
+	if snap["consecutiveFailures"] != 5 {
+		t.Fatalf("Expected 5 consecutive failures, got %v", snap["consecutiveFailures"])
+	}
+
+	q.recordOutcome(false)
+	snap = q.HealthSnapshot()
+	if snap["state"] != "CLOSED" {
+		t.Fatalf("Expected circuit state CLOSED after success, got %v", snap["state"])
+	}
+	if snap["consecutiveFailures"] != 0 {
+		t.Fatalf("Expected 0 consecutive failures after recovery, got %v", snap["consecutiveFailures"])
+	}
+}

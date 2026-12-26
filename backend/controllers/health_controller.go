@@ -73,11 +73,9 @@ func (ctl *HealthController) Ready(c *gin.Context) {
 }
 
 func (ctl *HealthController) NotificationsHealth(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{
-		"state":               "CLOSED",
-		"consecutiveFailures": 0,
-		"lastStateChange":     time.Now().UTC().Format(time.RFC3339),
-	})
+	snap := jobs.GlobalTaskQueue.HealthSnapshot()
+	snap["pushConfigured"] = utils.GlobalPushDispatcher != nil && utils.GlobalPushDispatcher.IsConfigured()
+	c.JSON(http.StatusOK, snap)
 }
 
 func (ctl *HealthController) Metrics(c *gin.Context) {
