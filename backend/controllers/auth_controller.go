@@ -212,3 +212,44 @@ func (ctl *AuthController) Disable2FA(c *gin.Context) {
 
 	c.JSON(http.StatusOK, result)
 }
+
+
+func (ctl *AuthController) Logout(c *gin.Context) {
+	userID := c.GetInt("userID")
+	if err := services.GlobalAuthService.Logout(c.Request.Context(), userID); err != nil {
+		utils.RespondWithError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Signed out and active sessions revoked"})
+}
+
+func (ctl *AuthController) RefreshToken(c *gin.Context) {
+	userID := c.GetInt("userID")
+	userRole := c.GetString("userRole")
+	result, err := services.GlobalAuthService.RefreshToken(c.Request.Context(), userID, userRole)
+	if err != nil {
+		utils.RespondWithError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+func (ctl *AuthController) ExportMyData(c *gin.Context) {
+	userID := c.GetInt("userID")
+	data, err := services.GlobalAuthService.ExportMyData(c.Request.Context(), userID)
+	if err != nil {
+		utils.RespondWithError(c, err)
+		return
+	}
+	c.Header("Content-Disposition", "attachment; filename=left2serve_my_data.json")
+	c.JSON(http.StatusOK, data)
+}
+
+func (ctl *AuthController) DeleteMe(c *gin.Context) {
+	userID := c.GetInt("userID")
+	if err := services.GlobalAuthService.DeactivateAndAnonymize(c.Request.Context(), userID, c.ClientIP()); err != nil {
+		utils.RespondWithError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Account deactivated and personal data anonymized"})
+}

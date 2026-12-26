@@ -537,3 +537,134 @@ func (s *AuthService) Disable2FA(ctx context.Context, userID int, token string) 
 
 	return map[string]any{"message": "Two-factor authentication disabled"}, nil
 }
+
+func (s *AuthService) Logout(ctx context.Context, userID int) error {
+	if userID <= 0 {
+		return nil
+	}
+	_, err := database.DB.ExecContext(ctx, "UPDATE users SET token_version = token_version + 1 WHERE id = $1", userID)
+	middleware.InvalidateUserAuthCache(userID)
+	return err
+}
+
+func (s *AuthService) RefreshToken(ctx context.Context, userID int, userRole string) (map[string]any, error) {
+	if userRole == "admin" && userID == 0 {
+		tok, err := middleware.SignAdminToken(s.cfg)
+		if err != nil {
+			return nil, utils.InternalError("Failed to refresh token")
+		}
+		return map[string]any{"token": tok}, nil
+	}
+
+	var u models.User
+	err := database.DB.QueryRowContext(ctx, "SELECT id, role, token_version, is_active FROM users WHERE id = $1", userID).Scan(
+		&u.ID, &u.Role, &u.TokenVersion, &u.IsActive,
+	)
+	if err != nil {
+		return nil, utils.Unauthorized("Account not found")
+	}
+	if !u.IsActive {
+		return nil, utils.Forbidden("Account suspended")
+	}
+	tok, err := middleware.SignToken(&u, s.cfg)
+	if err != nil {
+		return nil, utils.InternalError("Failed to refresh token")
+	}
+	return map[string]any{"token": tok}, nil
+}
+
+func (s *AuthService) ExportMyData(ctx context.Context, userID int) (map[string]any, error) {
+	profile, err := s.GetMe(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	listings := make([]map[string]any, 0)
+	lRows, lErr := database.DB.QueryContext(ctx, `
+		SELECT id, title, category, quantity, unit, price, status, pickup_address, created_at
+		FROM food_listings WHERE user_id = $1 ORDER BY created_at DESC`, userID)
+	if lErr == nil {
+		defer lRows.Close()
+		for lRows.Next() {
+			var id, qty int
+			var price float64
+			var title, category, unit, status, addr string
+			var createdAt time.Time
+			if lRows.Scan(&id, &title, &category, &qty, &unit, &price, &status, &addr, &createdAt) == nil {
+				listings = append(listings, map[string]any{
+					"id": id, "title": title, "category": category, "quantity": qty,
+					"unit": unit, "price": price, "status": status, "pickup_address": addr,
+					"created_at": createdAt.Format(time.RFC3339),
+				})
+			}
+		}
+	}
+
+	reservations := make([]map[string]any, 0)
+	rRows, rErr := database.DB.QueryContext(ctx, `
+		SELECT id, food_listing_id, quantity, status, payment_method, payment_status, amount, created_at
+		FROM reservations WHERE user_id = $1 ORDER BY created_at DESC`, userID)
+	if rErr == nil {
+		defer rRows.Close()
+		for rRows.Next() {
+			var id, listingID, qty int
+			var amount float64
+			var status, method, pStatus string
+			var createdAt time.Time
+			if rRows.Scan(&id, &listingID, &qty, &status, &method, &pStatus, &amount, &createdAt) == nil {
+				reservations = append(reservations, map[string]any{
+					"id": id, "food_listing_id": listingID, "quantity": qty,
+					"status": status, "payment_method": method, "payment_status": pStatus,
+					"amount": amount, "created_at": createdAt.Format(time.RFC3339),
+				})
+			}
+		}
+	}
+
+	return map[string]any{
+		"exported_at":  time.Now().UTC().Format(time.RFC3339),
+		"profile":      profile,
+		"listings":     listings,
+		"reservations": reservations,
+	}, nil
+}
+
+func (s *AuthService) DeactivateAndAnonymize(ctx context.Context, userID int, ip string) error {
+	if userID <= 0 {
+		return utils.BadRequest("Cannot delete system admin account")
+	}
+	anonEmail := fmt.Sprintf("deleted_%d_%d@anonymized.local", userID, time.Now().UTC().Unix())
+	res, err := database.DB.ExecContext(ctx, `
+		UPDATE users
+		SET name = 'Deleted User',
+		    email = $1,
+		    phone = NULL,
+		    address = NULL,
+		    organization = NULL,
+		    avatar_url = NULL,
+		    two_factor_enabled = FALSE,
+		    two_factor_secret = NULL,
+		    push_subscriptions = '[]'::jsonb,
+		    reset_token = NULL,
+		    reset_expires = NULL,
+		    is_active = FALSE,
+		    token_version = token_version + 1
+		WHERE id = $2 AND role != 'admin'`, anonEmail, userID)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return utils.NotFound("User not found")
+	}
+	middleware.InvalidateUserAuthCache(userID)
+	utils.Audit(ctx, utils.AuditOptions{
+		ActorID:    &userID,
+		Action:     "account_self_delete",
+		TargetType: "user",
+		TargetID:   &userID,
+		Detail:     "user self-deactivated and PII anonymized",
+		IP:         ip,
+	})
+	return nil
+}
