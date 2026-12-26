@@ -3,6 +3,7 @@ import { Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
+import { JuleAssistantWidget } from '@/components/JuleAssistantWidget';
 import { AuthProvider } from '@/context/AuthContext';
 
 const jakarta = Plus_Jakarta_Sans({
@@ -43,6 +44,7 @@ export default function RootLayout({
           <Navbar />
           <main className="flex-1">{children}</main>
           <Footer />
+          <JuleAssistantWidget />
         </AuthProvider>
       </body>
     </html>

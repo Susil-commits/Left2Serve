@@ -1,8 +1,6 @@
 import Link from 'next/link';
 
 export function Footer() {
-  const spaUrl = process.env.NEXT_PUBLIC_SPA_URL || 'http://localhost:3000';
-
   return (
     <footer className="bg-slate-950 text-slate-400 border-t border-slate-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 grid grid-cols-1 md:grid-cols-4 gap-10">
@@ -35,8 +33,9 @@ export function Footer() {
           <ul className="space-y-2.5 text-sm">
             <li><Link href="/donor/create" className="hover:text-white transition-colors">Donor Listing Intake</Link></li>
             <li><Link href="/reservations" className="hover:text-white transition-colors">Pickups &amp; QR Passes</Link></li>
-            <li><a href={`${spaUrl}/browse`} className="hover:text-white transition-colors">Geospatial Map View</a></li>
-            <li><a href={`${spaUrl}/admin/dashboard`} className="hover:text-white transition-colors">Audit &amp; Administration</a></li>
+            <li><Link href="/browse" className="hover:text-white transition-colors">Spatial Map Radar</Link></li>
+            <li><Link href="/forum" className="hover:text-white transition-colors">Community Forum</Link></li>
+            <li><Link href="/admin" className="hover:text-white transition-colors">Audit &amp; Administration</Link></li>
           </ul>
         </div>
 

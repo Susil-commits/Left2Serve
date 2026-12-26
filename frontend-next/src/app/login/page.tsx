@@ -16,7 +16,6 @@ export default function LoginPage() {
 
   const router = useRouter();
   const { login } = useAuth();
-  const spaUrl = process.env.NEXT_PUBLIC_SPA_URL || 'http://localhost:3000';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,12 +89,12 @@ export default function LoginPage() {
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
                 Password
               </label>
-              <a
-                href={`${spaUrl}/reset-password`}
+              <Link
+                href="/reset-password"
                 className="text-xs text-rose-600 hover:text-rose-700 font-semibold"
               >
                 Forgot password?
-              </a>
+              </Link>
             </div>
             <input
               type="password"
