@@ -37,10 +37,34 @@ func (s *WatchlistService) GetUserWatchlists(ctx context.Context, userID int) ([
 	return lists, nil
 }
 
+func validateWatchlistCoords(lat, lng float64) error {
+	if lat < -90 || lat > 90 {
+		return utils.BadRequest("Latitude must be between -90 and 90")
+	}
+	if lng < -180 || lng > 180 {
+		return utils.BadRequest("Longitude must be between -180 and 180")
+	}
+	return nil
+}
+
+const maxWatchlistsPerUser = 20
+
 func (s *WatchlistService) CreateWatchlist(ctx context.Context, userID int, req *models.CreateWatchlistRequest) (*models.Watchlist, error) {
+	if err := validateWatchlistCoords(req.Latitude, req.Longitude); err != nil {
+		return nil, err
+	}
+
+	var existingCount int
+	if err := database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM watchlists WHERE user_id = $1", userID).Scan(&existingCount); err == nil && existingCount >= maxWatchlistsPerUser {
+		return nil, utils.BadRequest("Maximum of 20 watchlists allowed per account")
+	}
+
 	var keyword *string
 	if req.Keyword != nil {
 		k := strings.TrimSpace(*req.Keyword)
+		if len(k) > 100 {
+			k = k[:100]
+		}
 		if k != "" {
 			keyword = &k
 		}
@@ -49,6 +73,8 @@ func (s *WatchlistService) CreateWatchlist(ctx context.Context, userID int, req 
 	radius := req.RadiusKM
 	if radius <= 0 {
 		radius = 10
+	} else if radius > 100 {
+		radius = 100
 	}
 
 	var newID int
