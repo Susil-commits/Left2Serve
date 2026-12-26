@@ -49,7 +49,7 @@ jobs:
 
     services:
       postgres:
-        image: postgis/postgis:15-alpine
+        image: postgis/postgis:15-3.5-alpine
         env:
           POSTGRES_USER: ci_user
           POSTGRES_PASSWORD: ci_password

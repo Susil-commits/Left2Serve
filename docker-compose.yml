@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   postgres:
-    image: postgis/postgis:15-alpine
+    image: postgis/postgis:15-3.5-alpine
     environment:
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: password
