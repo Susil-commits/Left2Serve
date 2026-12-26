@@ -62,8 +62,10 @@ When running the full stack via `docker compose up --build`, NGINX exposes a uni
 
 - **Zero-DB-Hit Auth Validation**: `VerifyToken` caches `(token_version, is_active)` for 60s and invalidates immediately on password change, reset, or admin suspension.
 - **Denormalized Inventory + Covering Indexes**: `food_listings.remaining_quantity` is maintained atomically inside row-locked reservation transactions (`FOR UPDATE`), eliminating correlated subqueries on `GET /api/listings`.
-- **Keyset Cursor Pagination**: `GET /api/listings?cursor=<unix_ms>_<id>` avoids `O(N)` `OFFSET` scans during deep scrolling.
+- **Keyset Cursor Pagination**: `GET /api/listings?cursor=<token>` supports `O(log N)` keyset cursors across `latest`, `expiring`, and `quantity` sort modes.
+- **Durable Watchlist Worker Pool & Recovery**: Redis Streams consumer groups reclaim stalled pending entries via `XAutoClaim`, match watchlists using PostGIS `ST_DWithin`, and report real circuit-breaker telemetry through `GET /api/health/notifications` and `go_goroutines` on `/metrics`.
 - **Bounded Worker Pools**: Watchlist matching (Redis Streams), SMTP/SendGrid emails (3-worker pool), and RFC 8291/8292 Web Push notifications (3-worker pool with `404`/`410` auto-pruning) prevent goroutine explosions under traffic spikes.
+- **Session Revocation & GDPR Controls**: `POST /api/auth/logout` revokes active JWTs immediately via `token_version`, `POST /api/auth/refresh` rotates tokens, `GET /api/auth/export` exports personal JSON archives, and `DELETE /api/auth/me` anonymizes PII while preserving aggregate meal totals.
 - **CDN Image Offloading**: Signed Cloudinary uploads (`CLOUDINARY_*`) keep media off ephemeral container filesystems across multi-pod deployments.
 
 ---

@@ -43,6 +43,53 @@ jobs:
         working-directory: ./backend
         run: go build -v -o server ./cmd/server
 
+  backend-integration-ci:
+    name: Go Backend (PostGIS + Redis Integration)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgis/postgis:15-alpine
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: left2serve_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d left2serve_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          check-latest: true
+          cache-dependency-path: backend/go.sum
+
+      - name: Run Integration Tests against PostGIS & Redis
+        working-directory: ./backend
+        env:
+          JWT_SECRET: "ci-test-jwt-secret-key-at-least-16-bytes"
+          DATABASE_URL: "postgres://ci_user:ci_password@localhost:5432/left2serve_ci?sslmode=disable"
+          REDIS_URL: "redis://localhost:6379"
+        run: go test -count=1 -race ./...
+
   frontend-ci:
     name: Frontend (Build & Package)
     runs-on: ubuntu-latest
