@@ -2,7 +2,6 @@ package middleware
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -45,14 +44,7 @@ func IsOriginAllowed(origin string, cfg *config.Config) bool {
 		return true
 	}
 	allowedSet := buildAllowedOriginSet(cfg)
-	if allowedSet[origin] {
-		return true
-	}
-	parsed, err := url.Parse(origin)
-	if err == nil && strings.HasSuffix(parsed.Hostname(), ".vercel.app") {
-		return true
-	}
-	return false
+	return allowedSet[origin]
 }
 
 func CORSMiddleware(cfg *config.Config) gin.HandlerFunc {
@@ -63,14 +55,7 @@ func CORSMiddleware(cfg *config.Config) gin.HandlerFunc {
 			if origin == "" {
 				return true
 			}
-			if allowedSet[origin] {
-				return true
-			}
-			parsed, err := url.Parse(origin)
-			if err == nil && strings.HasSuffix(parsed.Hostname(), ".vercel.app") {
-				return true
-			}
-			return false
+			return allowedSet[origin]
 		},
 		AllowMethods: []string{
 			http.MethodGet,
