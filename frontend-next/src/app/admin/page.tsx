@@ -99,6 +99,17 @@ export default function AdminPage() {
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
   const [userSearch, setUserSearch] = useState('');
   const [listingSearch, setListingSearch] = useState('');
+  const [sysHealth, setSysHealth] = useState<{
+    postgres: string;
+    redis: string;
+    queueState: string;
+    durableStreams: boolean;
+    queueDepth: number;
+    totalProcessed: number;
+    totalFailed: number;
+    auditDropped: number;
+    pushConfigured: boolean;
+  } | null>(null);
 
   const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
   const isAdmin = user?.role === 'admin';
@@ -112,13 +123,15 @@ export default function AdminPage() {
       const lQs = new URLSearchParams({ limit: '50' });
       if (listingSearch.trim()) lQs.set('search', listingSearch.trim());
 
-      const [statsRes, trendsRes, usersRes, ordersRes, listingsRes, auditRes] = await Promise.all([
+      const [statsRes, trendsRes, usersRes, ordersRes, listingsRes, auditRes, readyRes, notifRes] = await Promise.all([
         fetch(`${apiBase}/api/admin/stats`, { headers }),
         fetch(`${apiBase}/api/admin/trends?days=14`, { headers }),
         fetch(`${apiBase}/api/admin/users?${uQs.toString()}`, { headers }),
         fetch(`${apiBase}/api/admin/orders`, { headers }),
         fetch(`${apiBase}/api/admin/listings?${lQs.toString()}`, { headers }),
         fetch(`${apiBase}/api/admin/audit-log?limit=60`, { headers }),
+        fetch(`${apiBase}/api/health/ready`),
+        fetch(`${apiBase}/api/health/notifications`),
       ]);
 
       setError('');
@@ -137,6 +150,20 @@ export default function AdminPage() {
         setListings(ld.listings || []);
       }
       if (auditRes.ok) setAuditLogs(await auditRes.json());
+
+      const readyJson = await readyRes.json().catch(() => ({}));
+      const notifJson = await notifRes.json().catch(() => ({}));
+      setSysHealth({
+        postgres: String(readyJson.postgres || 'unknown'),
+        redis: String(readyJson.redis || 'unknown'),
+        queueState: String(notifJson.state || 'unknown'),
+        durableStreams: Boolean(notifJson.durableStreams),
+        queueDepth: Number(notifJson.queueDepth || 0),
+        totalProcessed: Number(notifJson.totalProcessed || 0),
+        totalFailed: Number(notifJson.totalFailed || 0),
+        auditDropped: Number(notifJson.auditDropped || 0),
+        pushConfigured: Boolean(notifJson.pushConfigured),
+      });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to load admin telemetry');
     } finally {
@@ -436,6 +463,49 @@ export default function AdminPage() {
                   })}
                 </div>
               </div>
+
+              {sysHealth && (
+                <div className="bg-white rounded-2xl border border-stone-200 p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-slate-900">Infrastructure &amp; Circuit Breaker Health</h2>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase ${
+                        sysHealth.queueState === 'CLOSED'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      }`}
+                    >
+                      Queue: {sysHealth.queueState}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+                    <div className="p-3 rounded-xl bg-stone-50 border border-stone-200">
+                      <div className="text-[10px] text-slate-400 uppercase">PostgreSQL</div>
+                      <div className="mt-1 font-bold text-slate-900 uppercase">{sysHealth.postgres}</div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-stone-50 border border-stone-200">
+                      <div className="text-[10px] text-slate-400 uppercase">Redis</div>
+                      <div className="mt-1 font-bold text-slate-900 uppercase">{sysHealth.redis}</div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-stone-50 border border-stone-200">
+                      <div className="text-[10px] text-slate-400 uppercase">Streams / Depth</div>
+                      <div className="mt-1 font-bold text-slate-900">
+                        {sysHealth.durableStreams ? 'ON' : 'MEM'} · {sysHealth.queueDepth}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-stone-50 border border-stone-200">
+                      <div className="text-[10px] text-slate-400 uppercase">Processed / Failed</div>
+                      <div className="mt-1 font-bold text-slate-900">
+                        {sysHealth.totalProcessed} / {sysHealth.totalFailed}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-4 text-[11px] font-mono text-slate-500">
+                    <span>Web Push: {sysHealth.pushConfigured ? 'configured' : 'disabled'}</span>
+                    <span>Audit Queue Drops: {sysHealth.auditDropped}</span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
