@@ -55,8 +55,10 @@ func (ctl *ReviewController) GetUserReviews(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
 		return
 	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
 
-	info, err := services.GlobalReviewService.GetUserReviews(c.Request.Context(), userID)
+	info, err := services.GlobalReviewService.GetUserReviews(c.Request.Context(), userID, limit, offset)
 	if err != nil {
 		utils.RespondWithError(c, err)
 		return

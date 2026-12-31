@@ -75,6 +75,7 @@ func (ctl *HealthController) Ready(c *gin.Context) {
 func (ctl *HealthController) NotificationsHealth(c *gin.Context) {
 	snap := jobs.GlobalTaskQueue.HealthSnapshot()
 	snap["pushConfigured"] = utils.GlobalPushDispatcher != nil && utils.GlobalPushDispatcher.IsConfigured()
+	snap["auditDropped"] = utils.AuditDroppedCount()
 	c.JSON(http.StatusOK, snap)
 }
 

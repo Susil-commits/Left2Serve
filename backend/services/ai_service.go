@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"left2serve/backend/config"
@@ -20,7 +21,30 @@ import (
 )
 
 type AIService struct {
-	cfg *config.Config
+	cfg           *config.Config
+	cbMu          sync.Mutex
+	failCount     int
+	openUntilTime time.Time
+}
+
+func (s *AIService) allowAICall() bool {
+	s.cbMu.Lock()
+	defer s.cbMu.Unlock()
+	return s.openUntilTime.IsZero() || time.Now().After(s.openUntilTime)
+}
+
+func (s *AIService) recordAIResult(failed bool) {
+	s.cbMu.Lock()
+	defer s.cbMu.Unlock()
+	if failed {
+		s.failCount++
+		if s.failCount >= 5 {
+			s.openUntilTime = time.Now().Add(60 * time.Second)
+		}
+	} else {
+		s.failCount = 0
+		s.openUntilTime = time.Time{}
+	}
 }
 
 var GlobalAIService *AIService
@@ -162,6 +186,15 @@ func (s *AIService) callGemini(ctx context.Context, model string, contents []map
 }
 
 func (s *AIService) GenerateDescription(ctx context.Context, title, category string) (*models.DescribeResponse, error) {
+	cacheKey := fmt.Sprintf("ai:desc:v1:%s:%s", strings.ToLower(strings.TrimSpace(category)), strings.ToLower(strings.TrimSpace(title)))
+	if cached, ok := utils.CacheGet(cacheKey); ok && cached != "" {
+		return &models.DescribeResponse{Description: cached}, nil
+	}
+
+	if !s.allowAICall() {
+		return nil, utils.ServiceUnavailable("AI service circuit temporarily open after repeated failures")
+	}
+
 	prompt := fmt.Sprintf(`Write a short, engaging description for a food donation listing.
 Title: %s
 Category: %s
@@ -180,11 +213,15 @@ Keep it under 3 sentences, professional, and empathetic. Do not include quotes a
 		// Fallback to gemini-1.5-flash if needed
 		text, err = s.callGemini(ctx, "gemini-1.5-flash", contents, "")
 		if err != nil {
+			s.recordAIResult(true)
 			return nil, utils.InternalError(fmt.Sprintf("Failed to generate description: %v", err))
 		}
 	}
 
-	return &models.DescribeResponse{Description: strings.TrimSpace(text)}, nil
+	s.recordAIResult(false)
+	trimmed := strings.TrimSpace(text)
+	utils.CacheSet(cacheKey, trimmed, 1*time.Hour)
+	return &models.DescribeResponse{Description: trimmed}, nil
 }
 
 func isPrivateOrReservedIP(ip net.IP) bool {

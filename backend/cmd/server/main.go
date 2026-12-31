@@ -59,8 +59,10 @@ func main() {
 	}
 	cancelInit()
 
-	// 4. Initialize Redis / In-Memory Cache
+	// 4. Initialize Redis / In-Memory Cache & Bounded Audit Worker Pool
 	utils.InitRedis(cfg)
+	utils.InitAuditWorker(2, 500)
+	defer utils.StopAuditWorker()
 
 	// 5. Sweep expired listings on startup
 	sweepCtx, cancelSweep := context.WithTimeout(context.Background(), 10*time.Second)
